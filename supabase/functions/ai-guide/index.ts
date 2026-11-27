@@ -215,7 +215,7 @@ Deno.serve(async (req) => {
           courseName,
           excerpt,
         }),
-        { accept: (raw) => parseGuide(raw) !== null, maxTokens: 900 },
+        { accept: (raw) => parseGuide(raw) !== null, maxTokens: 2500 },
       );
 
       if (!result.text) {

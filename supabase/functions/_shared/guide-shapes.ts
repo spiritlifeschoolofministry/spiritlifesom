@@ -37,9 +37,10 @@ export const MIN_GUIDE_CHARS = 60;
  * a 15-mark essay, so the ceiling is set well clear of it. It is still a
  * ceiling — a guide past this is no longer something read in under a minute
  * while marking — but it is now a bound on the pathological case rather than
- * on the normal one.
+ * on the normal one. Raised from 2,600 to 6,000 in November 2026 so a guide
+ * for a 30-mark essay with several parts is never cut short.
  */
-export const MAX_GUIDE_CHARS = 2600;
+export const MAX_GUIDE_CHARS = 6000;
 
 export interface ParsedGuide {
   /** The guide, or null where the material could not ground one. */
