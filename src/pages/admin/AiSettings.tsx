@@ -17,6 +17,9 @@ import {
   AI_FEATURES,
   DEFAULT_ASSISTANT_NAME,
   DEFAULT_PRACTICE_ROUND_SIZE,
+  DEFAULT_MARKING_MATERIAL_CHARS,
+  MARKING_MATERIAL_MIN,
+  MARKING_MATERIAL_MAX,
   fetchAiFlags,
   PRACTICE_ROUND_MAX,
   PRACTICE_ROUND_MIN,
@@ -172,6 +175,7 @@ export default function AiSettings() {
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [limits, setLimits] = useState({ admin: 200, student: 20, chat: 40 });
   const [roundSize, setRoundSize] = useState(DEFAULT_PRACTICE_ROUND_SIZE);
+  const [materialChars, setMaterialChars] = useState(DEFAULT_MARKING_MATERIAL_CHARS);
   const [modelUsage, setModelUsage] = useState<AiModelUsage[]>([]);
   const [answerRules, setAnswerRules] = useState<ChatAnswerRules>(DEFAULT_RULES);
   const [assistantName, setAssistantName] = useState(DEFAULT_ASSISTANT_NAME);
@@ -197,6 +201,7 @@ export default function AiSettings() {
       setFlags(ai.features);
       setLimits(ai.limits);
       setRoundSize(ai.practiceRoundSize);
+      setMaterialChars(ai.markingMaterialChars);
       // Best-effort: the console is still usable if the counts do not load,
       // and a provider list held back by a usage query would be the wrong
       // trade on the screen an admin opens when the AI has stopped working.
@@ -253,6 +258,15 @@ export default function AiSettings() {
     setRoundSize(next);
     if (await writeSetting('ai_practice_round_size', next)) {
       toast.success(`Practice rounds now ask ${next} questions`);
+    }
+  };
+
+  const saveMaterialChars = async (value: number) => {
+    if (!Number.isFinite(value)) return;
+    const next = Math.min(MARKING_MATERIAL_MAX, Math.max(MARKING_MATERIAL_MIN, Math.floor(value)));
+    setMaterialChars(next);
+    if (await writeSetting('ai_marking_material_chars', next)) {
+      toast.success(`Marking now reads up to ${next.toLocaleString()} characters of course material per answer`);
     }
   };
 
@@ -835,6 +849,43 @@ export default function AiSettings() {
               Between {PRACTICE_ROUND_MIN} and {PRACTICE_ROUND_MAX}. A course with fewer approved
               questions than this simply serves all of them, so a short pool is a short round
               rather than an error.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {flags.ai_essay_marking && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Course material for marking</CardTitle>
+            <CardDescription>
+              Suggested marks are made against the exam course&rsquo;s own material. This is how
+              much of it is read with each answer, in characters (about four to a token). A
+              material shorter than this is sent whole; a longer one is cut to the passages most
+              relevant to the question.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-1.5 sm:max-w-64">
+            <Label htmlFor="marking-material-chars" className="text-xs">
+              Characters per answer
+            </Label>
+            <Input
+              id="marking-material-chars"
+              type="number"
+              min={MARKING_MATERIAL_MIN}
+              max={MARKING_MATERIAL_MAX}
+              step={1000}
+              defaultValue={materialChars}
+              onBlur={(e) => {
+                const value = Number(e.target.value);
+                if (value !== materialChars) saveMaterialChars(value);
+              }}
+            />
+            <p className="text-xs text-muted-foreground">
+              Between {MARKING_MATERIAL_MIN.toLocaleString()} and{' '}
+              {MARKING_MATERIAL_MAX.toLocaleString()}. Free models cap each request at a few
+              thousand tokens and each day at a few hundred thousand, so raise this when the chain
+              starts with a paid model.
             </p>
           </CardContent>
         </Card>

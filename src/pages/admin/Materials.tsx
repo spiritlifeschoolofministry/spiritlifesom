@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { describeMaterial, suggestMaterialTags } from '@/lib/ai-material';
-import { canExtractText as canRead, extractExcerpt } from '@/lib/pdf-excerpt';
+import { canExtractText as canRead, extractMaterialText } from '@/lib/pdf-excerpt';
 import { useAiFeature, useAssistantName } from '@/lib/ai-flags';
 import { isBlankText } from '@/lib/ai-format';
 import { supabase } from '@/integrations/supabase/client';
@@ -49,6 +49,7 @@ const AdminMaterials = () => {
   // The opening words of the chosen file, read once when it is picked. Every AI
   // feature that touches this material later reads the stored copy instead.
   const [excerpt, setExcerpt] = useState('');
+  const [fullText, setFullText] = useState('');
   const [readingFile, setReadingFile] = useState(false);
   const [writingDescription, setWritingDescription] = useState(false);
   const [suggestedTags, setSuggestedTags] = useState<string[]>([]);
@@ -115,7 +116,9 @@ const AdminMaterials = () => {
    * unreadable material is one the study assistant cannot offer at all, so the
    * student's picker sits empty however many materials the school has. This
    * fetches the stored file back, reads the same opening the uploader would
-   * have, and stores it on the row. Nothing about the file itself changes.
+   * have, and stores it on the row — the opening as `ai_excerpt` and the whole
+   * text as `ai_text`, which the marking assistant reads. Nothing about the
+   * file itself changes.
    */
   const captureText = async (m: Tables<'course_materials'>) => {
     setIsCapturingId(m.id);
@@ -141,7 +144,7 @@ const AdminMaterials = () => {
         return;
       }
 
-      const text = await extractExcerpt(file);
+      const { excerpt: text, fullText: whole } = await extractMaterialText(file);
       // A scanned PDF has no text layer, and reports itself as empty rather
       // than as an error. Saying so is more use than saving an empty string.
       if (!text.trim()) {
@@ -152,14 +155,14 @@ const AdminMaterials = () => {
       const { error } = await supabase
         .from('course_materials')
         // Cast: `ai_excerpt` post-dates the generated types. See ai-db.ts.
-        .update({ ai_excerpt: text } as Record<string, unknown>)
+        .update({ ai_excerpt: text, ai_text: whole || null } as Record<string, unknown>)
         .eq('id', m.id);
       if (error) throw error;
 
       setMaterials((prev) =>
         prev.map((row) =>
           row.id === m.id
-            ? ({ ...row, ai_excerpt: text } as Tables<'course_materials'>)
+            ? ({ ...row, ai_excerpt: text, ai_text: whole || null } as Tables<'course_materials'>)
             : row));
       toast.success(`${assistantName} can now answer from “${m.title}”.`);
     } catch (e) {
@@ -182,6 +185,7 @@ const AdminMaterials = () => {
     const file = e.target.files?.[0] || null;
     setSelectedFile(file);
     setExcerpt('');
+    setFullText('');
     if (!file) return;
 
     // A title the uploader hasn't typed is better guessed from the filename
@@ -193,7 +197,9 @@ const AdminMaterials = () => {
     if (!canRead(file)) return;
     setReadingFile(true);
     try {
-      setExcerpt(await extractExcerpt(file));
+      const read = await extractMaterialText(file);
+      setExcerpt(read.excerpt);
+      setFullText(read.fullText);
     } finally {
       setReadingFile(false);
     }
@@ -268,13 +274,14 @@ const AdminMaterials = () => {
         is_paid: false,
         uploaded_by: null,
         // Cast: `tags` and `ai_excerpt` post-date the generated types. See ai-db.ts.
-        ...({ tags: suggestedTags, ai_excerpt: excerpt || null } as Record<string, unknown>),
+        ...({ tags: suggestedTags, ai_excerpt: excerpt || null, ai_text: fullText || null } as Record<string, unknown>),
       });
       if (insertError) throw insertError;
 
       toast.success('Material uploaded successfully');
       reset();
       setExcerpt('');
+      setFullText('');
       setSuggestedTags([]);
       setSelectedFile(null);
       setIsModalOpen(false);
@@ -627,13 +634,13 @@ const AdminMaterials = () => {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex gap-2 justify-end">
-                          {!(m as { ai_excerpt?: string | null }).ai_excerpt && (
+                          {!(m as { ai_text?: string | null }).ai_text && (
                             <Button
                               size="sm"
                               variant="outline"
                               onClick={() => captureText(m)}
                               disabled={isCapturingId === m.id}
-                              title={`Read this file's text so ${assistantName} can answer from it`}
+                              title={`Read this file's text so ${assistantName} can answer from it and help mark against it`}
                             >
                               {isCapturingId === m.id
                                 ? <Loader2 className="h-4 w-4 animate-spin" />

@@ -64,6 +64,8 @@ export interface AiFlags {
    * pool of ten is the same round every time.
    */
   practiceRoundSize: number;
+  /** Characters of course material sent with each answer to be marked. */
+  markingMaterialChars: number;
   /** True for a feature only when the master switch is on as well. */
   on: (feature: AiFeature) => boolean;
 }
@@ -93,12 +95,23 @@ const SETTING_KEYS = [
   'ai_daily_limit_student',
   'ai_daily_limit_chat',
   'ai_practice_round_size',
+  'ai_marking_material_chars',
 ];
 
 /** What a practice round serves when nobody has said otherwise. */
 export const DEFAULT_PRACTICE_ROUND_SIZE = 10;
 export const PRACTICE_ROUND_MIN = 3;
 export const PRACTICE_ROUND_MAX = 30;
+
+/**
+ * How much course material the marking assistant reads with each answer, in
+ * characters (about four to a token). Kept in step with `ai-mark`'s default.
+ * Larger is more of the course in view but more of a free tier's daily tokens
+ * spent per answer; a course whose material is shorter is sent whole.
+ */
+export const DEFAULT_MARKING_MATERIAL_CHARS = 24_000;
+export const MARKING_MATERIAL_MIN = 4_000;
+export const MARKING_MATERIAL_MAX = 200_000;
 
 export const fetchAiFlags = async (): Promise<AiFlags> => {
   const { data } = await supabase
@@ -133,6 +146,13 @@ export const fetchAiFlags = async (): Promise<AiFlags> => {
       Math.max(
         PRACTICE_ROUND_MIN,
         asNumber(map.get('ai_practice_round_size'), DEFAULT_PRACTICE_ROUND_SIZE),
+      ),
+    ),
+    markingMaterialChars: Math.min(
+      MARKING_MATERIAL_MAX,
+      Math.max(
+        MARKING_MATERIAL_MIN,
+        asNumber(map.get('ai_marking_material_chars'), DEFAULT_MARKING_MATERIAL_CHARS),
       ),
     ),
     on: (feature: AiFeature) => enabled && features[feature],

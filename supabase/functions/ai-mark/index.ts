@@ -15,20 +15,33 @@
  *     suggestion arriving after a student has seen their grade has no honest
  *     use.
  *   - It is given the rubric as the standard and told to mark against it
- *     rather than against its own opinion of the subject. Where there is no
- *     rubric it says so and marks conservatively, because a Bible school's
- *     essay questions are exactly the place where a model's own theology would
- *     otherwise fill the gap.
+ *     rather than against its own opinion of the subject.
+ *   - It is given the course material — the passages of the exam's course
+ *     material most relevant to the question (`_shared/material-passages.ts`)
+ *     — and told that this is what the school taught. A Bible school's essay
+ *     questions are exactly the place where a model's own theology would
+ *     otherwise fill the gap, so the material fills it instead. Where there is
+ *     neither rubric nor material it says so and marks generously.
  *
  * What it saves an examiner is the reading and the arithmetic on thirty
  * answers, not the judgement on any one of them.
  */
-import { chainFailureResponse, corsHeaders, guard, json } from "../_shared/ai-guard.ts";
+import { asNumber, chainFailureResponse, corsHeaders, guard, json, setting } from "../_shared/ai-guard.ts";
 import { runChain } from "../_shared/ai-chain.ts";
 import { extractJson, line, tidy } from "../_shared/ai-text.ts";
+import { formatPassages, type MaterialSource, selectPassages } from "../_shared/material-passages.ts";
 
 /** Beyond this an answer is being pasted from somewhere, not written. */
-const MAX_ANSWER_CHARS = 8000;
+const MAX_ANSWER_CHARS = 20_000;
+
+/**
+ * How much course material to put in one answer's prompt, unless the
+ * `ai_marking_material_chars` setting says otherwise (Admin › AI settings).
+ * About 6,000 tokens: within a free tier's per-request ceiling, and enough to
+ * send the shorter course materials whole.
+ */
+const DEFAULT_MATERIAL_CHARS = 24_000;
+const MATERIAL_CHARS_RANGE = [4_000, 200_000] as const;
 
 interface Suggestion {
   points: number;
@@ -42,15 +55,24 @@ const prompt = (args: {
   modelAnswer: string | null;
   maxPoints: number;
   answer: string;
+  material: string | null;
 }) =>
   `You are helping an examiner at a Christian Bible school mark one written answer. You are proposing a mark for a person to check — you are not awarding it.
 
 Rules:
-- Mark against the rubric below, and nothing else. Where the rubric is silent, do not invent a requirement.
 - ${
     args.rubric
-      ? "The rubric is the standard. An answer meeting it earns full marks even if you would have written it differently."
-      : "There is no rubric. Mark only on whether the answer addresses the question coherently, be generous rather than strict, and say in your feedback that no rubric was set."
+      ? "Mark against the rubric below. The rubric is the standard: an answer meeting it earns full marks even if you would have written it differently. Where the rubric is silent, do not invent a requirement."
+      : args.material
+      ? "There is no rubric, so the course material below is the standard. Work out what the material teaches in answer to this question, then award marks for each of those points the student makes, in their own words or the material's."
+      : "There is no rubric and no course material. Mark only on whether the answer addresses the question coherently, be generous rather than strict, and say in your feedback that no rubric was set."
+  }${
+    args.material
+      ? `
+- The course material is what the school taught for this course. Use it, not your own knowledge, to judge what a correct answer contains. Do not mark a sound, relevant point down only because the material does not make it, but the marks belong to the points the material teaches.
+- Where the question asks for a number of points (e.g. "state five"), share the marks across them and credit each one the material supports.
+- In feedback you may name a point from the material the student missed.`
+      : ""
   }
 - This is a school of ministry. Do not mark an answer down for holding a theological position you disagree with, for denominational vocabulary, or for a devotional rather than academic tone, unless the rubric asks for something else.
 - Do not reward length. A short answer that meets the rubric is a full-marks answer.
@@ -64,6 +86,10 @@ ${line("Question", args.questionText)}${line("Question type", args.questionType)
     line("Marks available", args.maxPoints)
   }${args.rubric ? `\nRubric — the standard to mark against:\n"""\n${args.rubric}\n"""\n` : ""}${
     args.modelAnswer ? `\nAccepted answers on file: ${args.modelAnswer}\n` : ""
+  }${
+    args.material
+      ? `\nCourse material — the passages most relevant to this question:\n"""\n${args.material}\n"""\n`
+      : ""
   }
 The student's answer:
 """
@@ -107,10 +133,11 @@ Deno.serve(async (req) => {
 
     const { data: exam } = await service
       .from("exams")
-      .select("results_released")
+      .select("results_released, course_id")
       .eq("id", attemptRow.exam_id)
       .maybeSingle();
-    if ((exam as { results_released?: boolean } | null)?.results_released) {
+    const examRow = exam as { results_released?: boolean; course_id?: string | null } | null;
+    if (examRow?.results_released) {
       return json({
         error: "Results for this exam are already released, so a suggested mark has no use here.",
       }, 409);
@@ -137,6 +164,29 @@ Deno.serve(async (req) => {
       .in("id", rows.map((row) => row.question_id));
     const byId = new Map(
       ((questions ?? []) as Record<string, unknown>[]).map((q) => [String(q.id), q]),
+    );
+
+    // The course's materials: the full text where it was captured, the opening
+    // excerpt where only that was. Materials are linked to a course, not to a
+    // cohort, so a course shared between cohorts marks against the same notes.
+    const sources: MaterialSource[] = [];
+    if (examRow?.course_id) {
+      const { data: materials } = await service
+        .from("course_materials")
+        .select("title, ai_text, ai_excerpt")
+        .eq("course_id", examRow.course_id);
+      for (const m of (materials ?? []) as { title: string; ai_text: string | null; ai_excerpt: string | null }[]) {
+        const text = (m.ai_text || m.ai_excerpt || "").trim();
+        if (text) sources.push({ title: m.title, text });
+      }
+    }
+
+    const materialBudget = Math.min(
+      MATERIAL_CHARS_RANGE[1],
+      Math.max(
+        MATERIAL_CHARS_RANGE[0],
+        asNumber(await setting(service, "ai_marking_material_chars", DEFAULT_MATERIAL_CHARS), DEFAULT_MATERIAL_CHARS),
+      ),
     );
 
     const suggestions: Record<string, Suggestion & { note?: string }> = {};
@@ -182,10 +232,15 @@ Deno.serve(async (req) => {
         };
       };
 
+      const questionText = String(question.question_text ?? "");
+      const passages = sources.length
+        ? selectPassages(questionText, sources, materialBudget)
+        : [];
+
       const result = await runChain(
         service,
         prompt({
-          questionText: String(question.question_text ?? ""),
+          questionText,
           questionType: type,
           rubric: question.rubric ? String(question.rubric) : null,
           modelAnswer: Array.isArray(question.correct_answer)
@@ -193,8 +248,10 @@ Deno.serve(async (req) => {
             : null,
           maxPoints,
           answer: text,
+          material: passages.length ? formatPassages(passages) : null,
         }),
-        { accept: (raw) => parse(raw) !== null, maxTokens: 600 },
+        // Room for a reasoning model's thinking before its two sentences.
+        { accept: (raw) => parse(raw) !== null, maxTokens: 1500 },
       );
 
       if (!result.text) {
@@ -221,6 +278,7 @@ Deno.serve(async (req) => {
       suggestions,
       considered: Object.keys(suggestions).length,
       failures,
+      materials: sources.map((s) => s.title),
       usage: gate.usage,
     });
   } catch (err) {

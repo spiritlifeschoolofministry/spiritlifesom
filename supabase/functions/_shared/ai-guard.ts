@@ -105,7 +105,7 @@ export type GuardResult = GuardOk | { ok: false; response: Response };
  * screens over the years, so this returns the raw JSON and the two readers
  * below cope with each shape rather than assuming one.
  */
-const setting = async (
+export const setting = async (
   service: SupabaseClient,
   key: string,
   fallback: unknown,
@@ -126,7 +126,7 @@ const isOn = (value: unknown): boolean => {
   return /^(true|1|yes|on)$/i.test(String(value ?? "").trim().replace(/^"(.*)"$/, "$1"));
 };
 
-const asNumber = (value: unknown, fallback: number): number => {
+export const asNumber = (value: unknown, fallback: number): number => {
   const parsed = Number(String(value ?? "").replace(/^"(.*)"$/, "$1"));
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 };

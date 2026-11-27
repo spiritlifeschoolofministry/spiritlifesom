@@ -1105,6 +1105,7 @@ export type Database = {
         Row: {
           ai_description_written_at: string | null
           ai_excerpt: string | null
+          ai_text: string | null
           cohort_id: string
           course_id: string
           created_at: string | null
@@ -1126,6 +1127,7 @@ export type Database = {
         Insert: {
           ai_description_written_at?: string | null
           ai_excerpt?: string | null
+          ai_text?: string | null
           cohort_id: string
           course_id: string
           created_at?: string | null
@@ -1147,6 +1149,7 @@ export type Database = {
         Update: {
           ai_description_written_at?: string | null
           ai_excerpt?: string | null
+          ai_text?: string | null
           cohort_id?: string
           course_id?: string
           created_at?: string | null

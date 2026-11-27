@@ -42,6 +42,41 @@ export const canExtractText = (file: File): boolean =>
   file.name.toLowerCase().endsWith('.pdf') ||
   file.type.startsWith('text/');
 
+/** The whole text kept for marking: about 600 pages of prose. */
+export const MAX_FULL_TEXT_CHARS = 2_000_000;
+
+/**
+ * The text of a file's pages, stopping once `enough` returns true.
+ * Never throws; an unreadable file gives no pages.
+ */
+const readPages = async (file: File, enough: (pages: string[]) => boolean): Promise<string[]> => {
+  try {
+    if (file.type.startsWith('text/')) return [await file.text()];
+    if (!canExtractText(file)) return [];
+
+    const pdfjs = await configureWorker();
+    const buffer = await file.arrayBuffer();
+    const doc = await pdfjs.getDocument({ data: buffer }).promise;
+
+    const pages: string[] = [];
+    for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
+      const page = await doc.getPage(pageNumber);
+      const content = await page.getTextContent();
+      pages.push(
+        content.items
+          .map((item) => (typeof item === 'object' && 'str' in item ? String(item.str) : ''))
+          .join(' '),
+      );
+      if (enough(pages)) break;
+    }
+    return pages;
+  } catch (err) {
+    // Worth knowing while developing, never worth interrupting an upload for.
+    console.warn('Could not read text from this file:', err);
+    return [];
+  }
+};
+
 /**
  * The opening words of a file, or an empty string when there are none to read.
  *
@@ -52,38 +87,41 @@ export const canExtractText = (file: File): boolean =>
  * that case because it is also what an audio file gives them.
  */
 export const extractExcerpt = async (file: File): Promise<string> => {
-  try {
-    if (file.type.startsWith('text/')) {
-      const text = await file.text();
-      return clean(text);
-    }
-    if (!canExtractText(file)) return '';
+  // Stop as soon as there is enough: a long book's first two pages are
+  // usually already more than a prompt should carry.
+  const pages = await readPages(
+    file,
+    (read) => read.length >= MAX_PAGES || read.join(' ').length >= MAX_EXCERPT_CHARS,
+  );
+  return clean(pages.join('\n'));
+};
 
-    const pdfjs = await configureWorker();
-    const buffer = await file.arrayBuffer();
-    const doc = await pdfjs.getDocument({ data: buffer }).promise;
+/**
+ * Both texts a material keeps: the opening `excerpt` (describing, tagging,
+ * drafting questions, the study assistant) and the whole `fullText`, each page
+ * preceded by a `[page N]` marker, which the marking assistant reads so it can
+ * mark against any chapter. Read in one pass over the file.
+ */
+export const extractMaterialText = async (
+  file: File,
+): Promise<{ excerpt: string; fullText: string }> => {
+  const pages = await readPages(
+    file,
+    (read) => read.reduce((n, p) => n + p.length, 0) >= MAX_FULL_TEXT_CHARS,
+  );
+  return {
+    excerpt: clean(pages.slice(0, MAX_PAGES).join('\n')),
+    fullText: formatFullText(pages),
+  };
+};
 
-    const parts: string[] = [];
-    const pages = Math.min(doc.numPages, MAX_PAGES);
-    for (let pageNumber = 1; pageNumber <= pages; pageNumber += 1) {
-      const page = await doc.getPage(pageNumber);
-      const content = await page.getTextContent();
-      parts.push(
-        content.items
-          .map((item) => (typeof item === 'object' && 'str' in item ? String(item.str) : ''))
-          .join(' '),
-      );
-      // Stop as soon as there is enough: a long book's first two pages are
-      // usually already more than a prompt should carry.
-      if (parts.join(' ').length >= MAX_EXCERPT_CHARS) break;
-    }
-
-    return clean(parts.join('\n'));
-  } catch (err) {
-    // Worth knowing while developing, never worth interrupting an upload for.
-    console.warn('Could not read text from this file:', err);
-    return '';
-  }
+/** Pages as stored in `course_materials.ai_text`. Exported for tests. */
+export const formatFullText = (pages: string[]): string => {
+  if (pages.every((p) => !p.trim())) return '';
+  return pages
+    .map((p, i) => `[page ${i + 1}]\n${p.replace(/[ \t]+/g, ' ').trim()}`)
+    .join('\n\n')
+    .slice(0, MAX_FULL_TEXT_CHARS);
 };
 
 const clean = (text: string): string =>
