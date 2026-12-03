@@ -142,7 +142,7 @@ const StudentGrades = () => {
       // counted for nothing in the student's summary even though the release
       // dialog promised it went "into Grades".
       const { data: examAttempts } = await supabase
-        .from("exam_attempts")
+        .from("my_exam_attempts")
         .select("id, score, manual_score_override, status, submitted_at, max_points, exams(id, title, assessment_type, total_points, results_released, cohort_id, course_id, courses(title))")
         .eq("student_id", student.id)
         .in("status", ["submitted", "graded"]);

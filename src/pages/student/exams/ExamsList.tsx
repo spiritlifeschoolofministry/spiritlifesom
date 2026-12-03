@@ -33,7 +33,7 @@ const PAST_WINDOWS_SHOWN = 6;
 export default function StudentExamsList() {
   const { student } = useAuth();
   const [exams, setExams] = useState<ExamWithCourse[]>([]);
-  const [attempts, setAttempts] = useState<Record<string, Tables<'exam_attempts'>>>({});
+  const [attempts, setAttempts] = useState<Record<string, Tables<'my_exam_attempts'>>>({});
   const [loading, setLoading] = useState(true);
   const [breakdowns, setBreakdowns] = useState<Record<string, ResultAnswer[]>>({});
   const [openId, setOpenId] = useState<string | null>(null);
@@ -72,10 +72,10 @@ export default function StudentExamsList() {
         p_user_agent: navigator.userAgent,
       });
       const { data: at } = await supabase
-        .from("exam_attempts")
+        .from("my_exam_attempts")
         .select("*")
         .eq("student_id", student.id);
-      const map: Record<string, Tables<'exam_attempts'>> = {};
+      const map: Record<string, Tables<'my_exam_attempts'>> = {};
       (at ?? []).forEach((a) => { map[a.exam_id] = a; });
       setAttempts(map);
       setLoading(false);
@@ -412,7 +412,7 @@ function ResultDetail({
 }: {
   exam: ExamWithCourse;
   st: PaperState;
-  attempt?: Tables<'exam_attempts'>;
+  attempt?: Tables<'my_exam_attempts'>;
   breakdown?: ResultAnswer[];
   renderAnswer: (val: unknown, q: AnswerFormattable) => React.ReactNode;
 }) {

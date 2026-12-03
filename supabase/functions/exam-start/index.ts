@@ -121,7 +121,9 @@ Deno.serve(async (req) => {
     };
 
     // Check if student already has an active/submitted attempt
-    const { data: existingAttempts } = await supabase
+    // Service role: students no longer read exam_attempts directly. Filtered
+    // to this student's own id, established above.
+    const { data: existingAttempts } = await admin
       .from("exam_attempts")
       .select("id, status, submitted_at, device_fingerprint, tab_switch_count, fullscreen_exits")
       .eq("exam_id", exam_id)

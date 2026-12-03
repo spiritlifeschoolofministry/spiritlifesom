@@ -276,7 +276,8 @@ Deno.serve(async (req) => {
     }
 
     return new Response(
-      JSON.stringify({ success: true, submitted_at: closedAt, status, score: totalScore }),
+      // No score: a student sees their mark only once results are released.
+      JSON.stringify({ success: true, submitted_at: closedAt, status }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   } catch (error) {

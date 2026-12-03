@@ -63,7 +63,7 @@ export const useTodayPlan = (): TodayPlan => {
           .from("exams")
           .select("id, title, start_at, end_at, duration_minutes, status")
           .in("status", ["published", "in_progress", "closed"]),
-        supabase.from("exam_attempts").select("exam_id, status").eq("student_id", student.id),
+        supabase.from("my_exam_attempts").select("exam_id, status").eq("student_id", student.id),
         supabase
           .from("schedule")
           .select("id, date, start_time, end_time, activity_type, courses(code, title)")

@@ -4323,6 +4323,33 @@ export type Database = {
           },
         ]
       }
+      my_exam_attempts: {
+        Row: {
+          auto_submitted: boolean | null
+          created_at: string | null
+          exam_id: string | null
+          graded_at: string | null
+          id: string | null
+          manual_score_override: number | null
+          max_points: number | null
+          score: number | null
+          server_deadline_at: string | null
+          started_at: string | null
+          status: string | null
+          student_id: string | null
+          submission_reason: string | null
+          submitted_at: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exam_attempts_exam_id_fkey"
+            columns: ["exam_id"]
+            isOneToOne: false
+            referencedRelation: "exams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       exam_result_answers: {
         Row: {
           answer: Json | null

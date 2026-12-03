@@ -87,6 +87,34 @@ Alerts go out by **email**, not WhatsApp, because the thing being monitored is
 the only thing that could deliver a WhatsApp alert. Repeats are capped at one
 per hour.
 
+### Reading "Connection Failure"
+
+The alert quotes the last error with its status code, and the code is what
+tells you what to do:
+
+| Status | Meaning | Fix |
+|---|---|---|
+| 401 | Logged out from the phone | Nothing to diagnose — the gateway clears the session and offers a QR; re-pair |
+| 405 | WhatsApp retired the client version we announce | Upgrade Baileys and redeploy (see below) |
+| 403 | The number is restricted or banned | Check the phone; no code change helps |
+| 5xx / 515 | WhatsApp-side hiccup | Usually clears on its own within a few reconnects |
+
+## Baileys version
+
+Pinned exactly to **`@whiskeysockets/baileys` 7.0.1**. Don't use a caret range:
+a Baileys release can change the socket's behaviour, and this is the one
+dependency that can get the school's number logged out.
+
+Every Baileys release has a WhatsApp Web version built in, and WhatsApp
+retires old versions without warning. A retired version gets `Connection
+Failure (status 405)` on every attempt even though the session and the number
+are fine. This is what took the line down on 1 Dec 2026: rc14's built-in
+version stopped being accepted. So on each connect the gateway asks the Baileys
+repository for the current version, using `fetchLatestBaileysVersion`, and uses
+that. If the lookup fails or takes longer than 10 s, it uses the built-in one.
+The next retirement should fix itself on the next reconnect. If it doesn't
+(405s persist after a restart), upgrade Baileys.
+
 ## Local development
 
 ```bash

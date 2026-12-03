@@ -86,7 +86,7 @@ const StudentTranscript = () => {
         // result belongs in that course's record. Without this the transcript
         // reported a student's standing from coursework alone.
         supabase
-          .from("exam_attempts")
+          .from("my_exam_attempts")
           .select("id, score, manual_score_override, graded_at, max_points, exam:exams(id, title, assessment_type, total_points, course_id, results_released)")
           .eq("student_id", student.id)
           .in("status", ["submitted", "graded"]),

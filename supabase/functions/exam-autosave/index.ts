@@ -53,7 +53,14 @@ Deno.serve(async (req) => {
     }
 
     // Get the attempt to verify ownership and check status
-    const { data: attempt, error: attemptError } = await supabase
+    // Read with the service role: students no longer read exam_attempts
+    // directly (20261203100000). Ownership is checked just below.
+    const reader = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+      { auth: { persistSession: false } },
+    );
+    const { data: attempt, error: attemptError } = await reader
       .from("exam_attempts")
       // fullscreen_exits and suspicious_events are read below to build their
       // next value. They were missing from this list, so both came back
