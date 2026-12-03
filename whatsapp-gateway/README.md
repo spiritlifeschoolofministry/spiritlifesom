@@ -36,11 +36,9 @@ down.
 
 1. **Create a Web Service** from this repo, root directory `whatsapp-gateway`.
    Or point Render at `render.yaml` as a Blueprint.
-2. **Use the Starter plan, not Free.** Free services spin down after ~15 minutes
-   idle, and a spun-down container has no process, so the WhatsApp socket dies
-   with it. It reconnects on the next request, but repeatedly dropping and
-   re-establishing a session is the pattern WhatsApp reads as abuse. The
-   scheduled ping reduces idling; it does not make the free tier safe here.
+2. **Plan: Free** (the gateway runs on it today). See
+   [Running on the Free plan](#running-on-the-free-plan) for what keeps it up and
+   when to move to Starter.
 3. **Set the environment variables:**
 
    | Variable | Notes |
@@ -55,6 +53,37 @@ down.
 4. **Keep it at one instance.** A Baileys session is a single linked device; two
    containers sharing credentials fight over the socket and get the number
    logged out.
+
+## Running on the Free plan
+
+A Free web service goes to sleep after about 15 minutes without traffic. A
+sleeping service has no process, so the WhatsApp connection drops with it. What
+stops that is the `whatsapp-health` check: it calls the gateway every 5 minutes
+(see [Monitoring](#monitoring)), so the service is never idle long enough to
+sleep. **If that `pg_cron` job is paused or removed, the gateway goes to sleep
+too.**
+
+What Free still costs you:
+
+- **Little CPU and 512 MB of memory.** Normal sending is fine. Catching up after
+  an outage is slow: after the two-day outage in December 2026, the gateway
+  worked through 290 queued messages and uploaded 812 pre-keys before it settled,
+  and Render's health check timed out while it did. Expect one or two "server
+  failure" emails from Render after a long outage or a redeploy. Once the logs
+  show `connected`, they can be ignored.
+- **Render restarts Free instances when it wants to.** Each restart is a fresh
+  WhatsApp login using the stored credentials. You don't need to re-pair, but
+  frequent reconnects are a pattern WhatsApp treats as suspicious on a number.
+- **750 free instance-hours a month, shared across the whole Render
+  workspace.** This service alone uses about 744 hours in a 31-day month. If
+  there's another Free service in the same workspace, the hours run out before
+  the month ends and Render stops the gateway until the next month.
+
+Move to **Starter** ($7/month) if any of these become a problem: the gateway
+needs to share the workspace with another Free service, restarts start showing
+up as reconnect alerts, or WhatsApp becomes something the school can't do
+without for a day. Change the plan in the Render dashboard, then update `plan:`
+in `render.yaml` and this section.
 
 ## Pairing
 
@@ -78,7 +107,8 @@ emails you when that happens.
 ## Monitoring
 
 `supabase/functions/whatsapp-health` runs every 5 minutes via `pg_cron`. It both
-keeps the service warm and judges it, checking two things a plain 200 cannot:
+keeps the service awake (on the Free plan this is what keeps it running at all)
+and judges it, checking two things a plain 200 cannot:
 whether the socket reports itself open, and whether the status row is still
 being written. A Baileys socket fails quietly — it closes while the process
 keeps answering HTTP perfectly well.

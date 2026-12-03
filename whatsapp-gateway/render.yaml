@@ -1,17 +1,20 @@
 # Render blueprint for the WhatsApp gateway.
 #
-# plan: starter is not a preference. Render's free web services spin down after
-# ~15 minutes without traffic, and a spun-down container has no process, so the
-# Baileys socket dies with it. It would reconnect on the next request using the
-# credentials in Supabase, but the cycle of dropping and re-establishing a
-# session many times a day is exactly the pattern WhatsApp reads as abuse. The
-# scheduled ping in the migration reduces the idling, it does not remove the
-# risk: free-tier instances are also cycled for their own reasons. Pay the $7.
+# plan: free matches what is deployed. Free web services go to sleep after
+# ~15 minutes without traffic, and a sleeping container has no process, so the
+# Baileys socket drops with it. The whatsapp-health pg_cron job calls the
+# gateway every 5 minutes, which keeps it awake. Pause that job and the gateway
+# goes to sleep too.
+#
+# Free also means little CPU (catching up after an outage is slow), restarts
+# whenever Render decides, and a 750 h/month allowance shared across the
+# workspace, which this service alone nearly uses up. The README's "Running on
+# the Free plan" section says when to switch to starter ($7/month).
 services:
   - type: web
     name: slsom-whatsapp-gateway
     runtime: node
-    plan: starter
+    plan: free
     region: frankfurt
     rootDir: whatsapp-gateway
     buildCommand: npm install
