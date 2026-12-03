@@ -1,5 +1,6 @@
 import { AwsClient } from "https://esm.sh/aws4fetch@1.0.20";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { type Caller, decide, type Decision, type StorageAction } from "../_shared/storage-access.ts";
 
 /**
  * Cloudflare R2 storage gateway.
@@ -63,10 +64,51 @@ function r2Config() {
   };
 }
 
+const serviceKey = () => Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+
+/** The service-role client, for settling the access checks below. */
+const serviceClient = () =>
+  createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(), { auth: { persistSession: false } });
+
+/**
+ * Turns a decision that needs the database into a yes or no: whether the
+ * attempt is the student's own and still in progress, or whether they belong
+ * to the project whose file they asked for.
+ */
+async function settle(decision: Decision, caller: Caller): Promise<{ allow: boolean; reason?: string; noOverwrite?: boolean }> {
+  if ("allow" in decision) {
+    return decision.allow ? { allow: true, noOverwrite: decision.noOverwrite } : { allow: false, reason: decision.reason };
+  }
+  const db = serviceClient();
+  if (decision.check === "attempt_in_progress") {
+    const { data } = await db
+      .from("exam_attempts")
+      .select("id")
+      .eq("id", decision.attemptId)
+      .eq("student_id", caller.studentId ?? "")
+      .eq("status", "in_progress")
+      .maybeSingle();
+    return data ? { allow: true, noOverwrite: true } : { allow: false, reason: "Recordings can only be added to your own exam while it is in progress." };
+  }
+  const [{ data: member }, { data: owner }] = await Promise.all([
+    db.from("project_members").select("project_id").eq("project_id", decision.projectId)
+      .eq("student_id", caller.studentId ?? "").eq("active", true).maybeSingle(),
+    db.from("projects").select("id").eq("id", decision.projectId).eq("student_id", caller.studentId ?? "").maybeSingle(),
+  ]);
+  return member || owner ? { allow: true } : { allow: false, reason: "That project file is not yours." };
+}
+
 /** Resolve the caller from their JWT, and their profile role for authorization. */
-async function getCaller(req: Request) {
+async function getCaller(req: Request): Promise<{ user: { id: string } | null; role: string | null; studentId: string | null }> {
   const authHeader = req.headers.get("Authorization");
-  if (!authHeader) return { user: null, role: null };
+  if (!authHeader) return { user: null, role: null, studentId: null };
+
+  // Server-to-server: staff tooling and scheduled jobs call with the service
+  // role key, which already has full access to everything this guards.
+  const bearer = authHeader.replace(/^Bearer\s+/i, "");
+  if (serviceKey() && bearer === serviceKey()) {
+    return { user: { id: "service" }, role: "service", studentId: null };
+  }
 
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
@@ -75,15 +117,14 @@ async function getCaller(req: Request) {
   );
 
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { user: null, role: null };
+  if (!user) return { user: null, role: null, studentId: null };
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
+  const [{ data: profile }, { data: student }] = await Promise.all([
+    supabase.from("profiles").select("role").eq("id", user.id).maybeSingle(),
+    supabase.from("students").select("id").eq("profile_id", user.id).maybeSingle(),
+  ]);
 
-  return { user, role: profile?.role ?? null };
+  return { user, role: profile?.role ?? null, studentId: student?.id ?? null };
 }
 
 Deno.serve(async (req) => {
@@ -96,12 +137,14 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { user, role } = await getCaller(req);
+    const { user, role, studentId } = await getCaller(req);
     if (!user) {
       return json({ error: "Not authenticated" }, 401);
     }
 
     const { client, bucketUrl, bucket } = r2Config();
+    const caller: Caller = { role, userId: user.id, studentId };
+    const allowed = async (action: StorageAction, path: string) => settle(decide(action, path, caller), caller);
     const contentType = req.headers.get("content-type") ?? "";
 
     // --- UPLOAD (multipart) ---
@@ -114,12 +157,21 @@ Deno.serve(async (req) => {
         return json({ error: "Missing file or path" }, 400);
       }
 
+      const verdict = await allowed("upload", path);
+      if (!verdict.allow) return json({ error: verdict.reason }, 403);
+
       const res = await client.fetch(`${bucketUrl}/${encodeKey(path)}`, {
         method: "PUT",
         body: await file.arrayBuffer(),
-        headers: { "content-type": file.type || "application/octet-stream" },
+        headers: {
+          "content-type": file.type || "application/octet-stream",
+          // A proctoring recording is written once. R2 refuses the PUT with 412
+          // if the key already exists, so a snapshot cannot be swapped later.
+          ...(verdict.noOverwrite ? { "If-None-Match": "*" } : {}),
+        },
       });
 
+      if (res.status === 412) return json({ error: "That file already exists and cannot be replaced." }, 409);
       if (!res.ok) {
         return json({ error: `R2 rejected the upload (${res.status}): ${await res.text()}` }, 502);
       }
@@ -135,14 +187,17 @@ Deno.serve(async (req) => {
     // Walks the whole bucket with ListObjectsV2. The Cloudflare dashboard's
     // object/size columns are lagging telemetry, so this is the live figure.
     if (action === "list") {
+      const listVerdict = await allowed("list", "");
+      if (!listVerdict.allow) return json({ error: listVerdict.reason }, 403);
       const prefix: string = typeof body.prefix === "string" ? body.prefix : "";
       const wantKeys = body.includeKeys === true;
+      const keyLimit = Math.min(Number(body.maxKeys) || 2000, 50000);
 
       let token: string | undefined;
       let objects = 0;
       let bytes = 0;
       const byPrefix: Record<string, { objects: number; bytes: number }> = {};
-      const keys: Array<{ key: string; size: number }> = [];
+      const keys: Array<{ key: string; size: number; lastModified: string }> = [];
       let pages = 0;
 
       do {
@@ -161,6 +216,7 @@ Deno.serve(async (req) => {
           const chunk = m[1];
           const key = chunk.match(/<Key>([\s\S]*?)<\/Key>/)?.[1] ?? "";
           const size = Number(chunk.match(/<Size>(\d+)<\/Size>/)?.[1] ?? 0);
+          const lastModified = chunk.match(/<LastModified>([\s\S]*?)<\/LastModified>/)?.[1] ?? "";
           objects++;
           bytes += size;
 
@@ -171,7 +227,7 @@ Deno.serve(async (req) => {
           bucketRow.bytes += size;
           byPrefix[top] = bucketRow;
 
-          if (wantKeys && keys.length < 2000) keys.push({ key, size });
+          if (wantKeys && keys.length < keyLimit) keys.push({ key, size, lastModified });
         }
 
         const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
@@ -196,6 +252,8 @@ Deno.serve(async (req) => {
     // --- SIGNED DOWNLOAD URL ---
     if (action === "download") {
       if (!path) return json({ error: "Missing path" }, 400);
+      const verdict = await allowed("download", String(path));
+      if (!verdict.allow) return json({ error: verdict.reason }, 403);
 
       const signed = await client.sign(
         `${bucketUrl}/${encodeKey(path)}?X-Amz-Expires=3600`,
