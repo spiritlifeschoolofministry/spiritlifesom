@@ -207,7 +207,9 @@ Deno.serve(async (req) => {
         );
       }
 
-      const { data: resumed, error: resumeError } = await supabase
+      // Written with the service role: students can read their attempts but no
+      // longer write them (20261128090000). Ownership is settled above.
+      const { data: resumed, error: resumeError } = await admin
         .from("exam_attempts")
         .update({
           active_session_id: session_id,
@@ -250,7 +252,7 @@ Deno.serve(async (req) => {
     // snapshots cascade off the row, which is what a dry run wants — the
     // previous rehearsal is discarded, not kept alongside.
     if (submittedAttempt) {
-      const { error: clearError } = await supabase
+      const { error: clearError } = await admin
         .from("exam_attempts")
         .delete()
         .eq("id", submittedAttempt.id);
@@ -445,8 +447,9 @@ Deno.serve(async (req) => {
     const counted = bestN > 0 ? servedPoints.slice(0, bestN) : servedPoints;
     const maxPoints = counted.reduce((sum, p) => sum + p, 0);
 
-    // Create exam attempt
-    const { data: attempt, error: createError } = await supabase
+    // Create exam attempt — with the service role, for the same reason as the
+    // resume above. Every value here is set by this function, never the client.
+    const { data: attempt, error: createError } = await admin
       .from("exam_attempts")
       .insert({
         exam_id,

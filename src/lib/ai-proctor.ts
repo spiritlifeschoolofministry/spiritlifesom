@@ -17,7 +17,14 @@ export type SignalKind =
   | 'shared_network'
   | 'same_browser'
   | 'matching_answers'
-  | 'no_footage';
+  | 'no_footage'
+  | 'copied_from_notes'
+  | 'typing_speed'
+  | 'paste_attempts'
+  | 'answer_bursts'
+  | 'paste_formatting'
+  | 'ai_attempt'
+  | 'left_the_app';
 
 export interface Signal {
   kind: SignalKind;
@@ -71,4 +78,11 @@ export const SIGNAL_LABELS: Record<SignalKind, string> = {
   same_browser: 'Same browser',
   matching_answers: 'Matching answers',
   no_footage: 'No recording',
+  copied_from_notes: 'Copied from notes',
+  typing_speed: 'Unusually fast writing',
+  paste_attempts: 'Tried to paste',
+  answer_bursts: 'Text appeared at once',
+  paste_formatting: 'Pasted formatting',
+  ai_attempt: 'Tried to use AI',
+  left_the_app: 'Left the app',
 };

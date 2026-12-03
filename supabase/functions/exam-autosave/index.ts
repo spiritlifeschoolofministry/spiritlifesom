@@ -5,6 +5,26 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+/**
+ * Events the exam page may report. Anything else is ignored, so a student
+ * calling this endpoint by hand cannot fill the record with noise.
+ */
+const CLIENT_EVENTS = new Set(["tab_switch", "fullscreen_exit", "paste_blocked", "large_insert", "focus_lost"]);
+
+/**
+ * An answer growing by at least this many characters, at at least this rate,
+ * between two saves did not come from typing. 600 characters a minute is about
+ * 120 words a minute — beyond a fast typist on a keyboard, let alone a phone.
+ * The rate is measured from the previous save of that answer, so a student who
+ * typed offline for a while and then reconnected is not caught by it.
+ */
+const BURST_CHARS = 200;
+const BURST_CPM = 600;
+
+/** The visible text of an answer, whatever shape it was saved in. */
+const plainLength = (answer: unknown): number =>
+  typeof answer === "string" ? answer.replace(/<[^>]+>/g, "").trim().length : 0;
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -39,7 +59,7 @@ Deno.serve(async (req) => {
       // next value. They were missing from this list, so both came back
       // undefined: the exit counter reset to 1 every time, and each new
       // suspicious event overwrote the whole log instead of appending to it.
-      .select("id, exam_id, student_id, submitted_at, server_deadline_at, active_session_id, tab_switch_count, status, fullscreen_exits, suspicious_events")
+      .select("id, exam_id, student_id, started_at, submitted_at, server_deadline_at, active_session_id, tab_switch_count, status, fullscreen_exits, suspicious_events")
       .eq("id", attempt_id)
       .single();
 
@@ -84,6 +104,37 @@ Deno.serve(async (req) => {
       );
     }
 
+    // From here on every write uses the service role. The checks above have
+    // established that this is the student's own sitting, still open, in its
+    // own session — and students no longer have write access to exam_attempts,
+    // exam_answers or exam_events themselves (20261128090000), because with it
+    // a signed-in student could rewrite their own score, marks, deadline or
+    // tab-switch count straight through the database API.
+    const admin = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+      { auth: { persistSession: false } },
+    );
+    const nowIso = new Date().toISOString();
+
+    // How each answer has grown since its last save, measured here where the
+    // student cannot reach it. A paste blocked on the page can still be sent
+    // to this endpoint by hand; the growth rate catches that too.
+    const questionIds = answers.map((a: { question_id?: string }) => a.question_id).filter(Boolean);
+    const { data: previous } = questionIds.length
+      ? await admin
+        .from("exam_answers")
+        .select("question_id, answer, autosaved_at")
+        .eq("attempt_id", attempt_id)
+        .in("question_id", questionIds)
+      : { data: [] };
+    const before = new Map(
+      ((previous ?? []) as { question_id: string; answer: unknown; autosaved_at: string | null }[])
+        .map((row) => [row.question_id, row]),
+    );
+    const lengths: Record<string, number> = {};
+    const bursts: { question_id: string; chars: number; seconds: number }[] = [];
+
     // Save/update answers.
     //
     // Write failures are reported, not swallowed. This loop used to ignore its
@@ -92,14 +143,25 @@ Deno.serve(async (req) => {
     // nobody finds out until the paper is marked.
     for (const ans of answers) {
       if (!ans.question_id) continue;
-      const { error: saveError } = await supabase
+
+      const prior = before.get(ans.question_id);
+      const newLength = plainLength(ans.answer);
+      const grew = newLength - plainLength(prior?.answer);
+      if (newLength !== plainLength(prior?.answer)) lengths[ans.question_id] = newLength;
+      const since = Date.parse(prior?.autosaved_at ?? attempt.started_at ?? nowIso);
+      const seconds = Math.max(5, (Date.now() - since) / 1000);
+      if (grew >= BURST_CHARS && grew / (seconds / 60) >= BURST_CPM) {
+        bursts.push({ question_id: ans.question_id, chars: grew, seconds: Math.round(seconds) });
+      }
+
+      const { error: saveError } = await admin
         .from("exam_answers")
         .upsert({
           attempt_id,
           question_id: ans.question_id,
           answer: ans.answer,
           time_spent_seconds: ans.time_spent_seconds || 0,
-          autosaved_at: new Date().toISOString(),
+          autosaved_at: nowIso,
         }, { onConflict: "attempt_id,question_id" });
 
       if (saveError) {
@@ -111,57 +173,77 @@ Deno.serve(async (req) => {
       }
     }
 
+    // The growth record: one row per save that changed anything, so how an
+    // answer was built can be read back afterwards rather than only its final
+    // form. Bursts get a row of their own, which the integrity review counts.
+    const progressRows: { attempt_id: string; event_type: string; event_data: unknown }[] = [];
+    if (Object.keys(lengths).length) {
+      progressRows.push({ attempt_id, event_type: "answer_progress", event_data: { lengths } });
+    }
+    for (const burst of bursts) {
+      progressRows.push({ attempt_id, event_type: "answer_burst", event_data: burst });
+    }
+    if (progressRows.length) {
+      const { error: progressError } = await admin.from("exam_events").insert(progressRows);
+      if (progressError) console.error("Progress log error:", progressError, { attempt_id });
+    }
+
     // Log event if provided
     let limitExceeded: { reason: string; message: string } | null = null;
 
-    if (event && event.type) {
+    if (event && event.type && CLIENT_EVENTS.has(String(event.type))) {
       const eventData = {
         type: event.type,
         ...event.data,
       };
 
-      const updates: Record<string, unknown> = { last_heartbeat_at: new Date().toISOString() };
+      // Logged first, then counted. The counters used to be read, incremented
+      // and written back, so two tab switches arriving together both read the
+      // old value and one was lost — two real attempts show fewer switches on
+      // their counter than in their log. Counting the log is race-free.
+      const { error: eventError } = await admin.from("exam_events").insert({
+        attempt_id,
+        event_type: event.type,
+        event_data: eventData,
+      });
+      if (eventError) console.error("Event log error:", eventError, { attempt_id, type: event.type });
 
-      // Counted here, from the stored value, rather than taking the client's
-      // number. A tab that reloads starts its own tally from whatever it last
-      // read, so trusting event.data.count let a student rewind the counter by
-      // reopening the paper.
+      const updates: Record<string, unknown> = { last_heartbeat_at: nowIso };
+      const countOf = async (type: string) => {
+        const { count } = await admin
+          .from("exam_events")
+          .select("id", { count: "exact", head: true })
+          .eq("attempt_id", attempt_id)
+          .eq("event_type", type);
+        return count ?? 0;
+      };
+
       let tabSwitches = attempt.tab_switch_count || 0;
       let fullscreenExits = attempt.fullscreen_exits || 0;
-
       if (event.type === "tab_switch") {
-        tabSwitches += 1;
+        tabSwitches = await countOf("tab_switch");
         updates.tab_switch_count = tabSwitches;
       }
       if (event.type === "fullscreen_exit") {
-        fullscreenExits += 1;
+        fullscreenExits = await countOf("fullscreen_exit");
         updates.fullscreen_exits = fullscreenExits;
       }
 
       const suspiciousEvents = attempt.suspicious_events || [];
-      if (["tab_switch", "fullscreen_exit"].includes(event.type)) {
-        suspiciousEvents.push({ type: event.type, timestamp: new Date().toISOString(), ...event.data });
-      }
+      suspiciousEvents.push({ type: event.type, timestamp: nowIso, ...event.data });
       updates.suspicious_events = suspiciousEvents;
 
-      const { error: eventUpdateError } = await supabase
+      const { error: eventUpdateError } = await admin
         .from("exam_attempts")
         .update(updates)
         .eq("id", attempt_id);
       if (eventUpdateError) console.error("Event update error:", eventUpdateError, { attempt_id, type: event.type });
 
-      // Log to exam_events table
-      await supabase.from("exam_events").insert({
-        attempt_id,
-        event_type: event.type,
-        event_data: eventData,
-      });
-
       // Tell the runner when a limit has gone, so the decision to end the
       // sitting is made against the stored counters rather than a tab's own
       // idea of how many times it has been left.
       if (["tab_switch", "fullscreen_exit"].includes(event.type)) {
-        const { data: exam } = await supabase
+        const { data: exam } = await admin
           .from("exams")
           .select("max_tab_switches, max_fullscreen_exits, enforce_fullscreen")
           .eq("id", attempt.exam_id)
@@ -178,9 +260,9 @@ Deno.serve(async (req) => {
       }
     } else {
       // Just update heartbeat
-      await supabase
+      await admin
         .from("exam_attempts")
-        .update({ last_heartbeat_at: new Date().toISOString() })
+        .update({ last_heartbeat_at: nowIso })
         .eq("id", attempt_id);
     }
 

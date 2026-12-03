@@ -16,6 +16,13 @@ import { AlertTriangle, ChevronLeft, ChevronRight, Send, ShieldAlert } from "luc
 import { toast } from "sonner";
 
 /**
+ * The most characters one edit may add to a written answer. Typing adds one at
+ * a time and a phone's word suggestions a word; dictation a phrase. A block
+ * larger than this arrived from somewhere else.
+ */
+const MAX_SINGLE_INSERT = 60;
+
+/**
  * How long a student has to restore a lost camera or microphone.
  *
  * Ten seconds was written for a desktop, where losing a device means another
@@ -232,6 +239,44 @@ export default function ExamRunner() {
     };
 
     const onCopy = (e: Event) => { e.preventDefault(); toast.warning("Copy disabled"); };
+
+    // Pasting is refused and recorded. The shortcut block above only ever
+    // stopped Ctrl+V on a keyboard; the browser's own paste — a long-press
+    // "Paste" on a phone, Shift+Insert, the Edit menu — went straight in and
+    // left no trace, and two-thirds of sittings are on phones. Drag-and-drop of
+    // text is the same thing by another route.
+    const onPaste = (e: ClipboardEvent) => {
+      if (submittedRef.current) return;
+      e.preventDefault();
+      const chars = e.clipboardData?.getData("text")?.length ?? 0;
+      toast.error("Pasting is not allowed in this exam. Type your answer.");
+      autosave({ type: "paste_blocked", data: { chars, via: "paste" } });
+    };
+    const onDrop = (e: DragEvent) => {
+      if (submittedRef.current) return;
+      e.preventDefault();
+      const chars = e.dataTransfer?.getData("text")?.length ?? 0;
+      toast.error("Dropping text into the exam is not allowed. Type your answer.");
+      autosave({ type: "paste_blocked", data: { chars, via: "drop" } });
+    };
+
+    // Leaving the app without hiding the tab: split screen and floating
+    // windows on a phone, or another window on a computer, keep the page
+    // "visible", so visibilitychange never fires. Recorded with how long it
+    // lasted; it does not count towards the tab-switch limit, because opening
+    // a notification looks the same.
+    let blurredAt: number | null = null;
+    const onBlur = () => {
+      if (submittedRef.current || document.hidden) return;
+      blurredAt = Date.now();
+    };
+    const onFocus = () => {
+      if (blurredAt === null) return;
+      const seconds = Math.round((Date.now() - blurredAt) / 1000);
+      blurredAt = null;
+      if (submittedRef.current || seconds < 3) return;
+      autosave({ type: "focus_lost", data: { seconds } });
+    };
     const onContext = (e: Event) => { e.preventDefault(); };
     const onKey = (e: KeyboardEvent) => {
       if (!exam.block_shortcuts) return;
@@ -276,6 +321,10 @@ export default function ExamRunner() {
     document.addEventListener("visibilitychange", onVisibility);
     document.addEventListener("copy", onCopy);
     document.addEventListener("cut", onCopy);
+    document.addEventListener("paste", onPaste, true);
+    document.addEventListener("drop", onDrop, true);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
     document.addEventListener("contextmenu", onContext);
     document.addEventListener("keydown", onKey);
     const offFsChange = onFullscreenChange(onFsChange);
@@ -285,6 +334,10 @@ export default function ExamRunner() {
       document.removeEventListener("visibilitychange", onVisibility);
       document.removeEventListener("copy", onCopy);
       document.removeEventListener("cut", onCopy);
+      document.removeEventListener("paste", onPaste, true);
+      document.removeEventListener("drop", onDrop, true);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("contextmenu", onContext);
       document.removeEventListener("keydown", onKey);
       offFsChange();
@@ -293,6 +346,20 @@ export default function ExamRunner() {
   }, [exam, autosave]);
 
   const updateAnswer = (qid: string, val: unknown) => {
+    // A single edit that adds a large block of text did not come from typing.
+    // This is the one place every route ends up — a phone's clipboard chip,
+    // autofill, a paste the event handler above did not see — so it is checked
+    // here as well. The edit is refused and recorded; the answer keeps what the
+    // student had typed. Dictation adds a phrase at a time, well under this.
+    const before = answersRef.current[qid];
+    if (typeof val === "string" && !submittedRef.current) {
+      const added = val.length - (typeof before === "string" ? before.length : 0);
+      if (added > MAX_SINGLE_INSERT) {
+        toast.error("That added a large block of text at once, which is not allowed. Type your answer.");
+        autosave({ type: "large_insert", data: { chars: added, question_id: qid } });
+        return;
+      }
+    }
     answersRef.current = { ...answersRef.current, [qid]: val };
     dirtyRef.current = new Set(dirtyRef.current).add(qid);
     setAnswers(answersRef.current);

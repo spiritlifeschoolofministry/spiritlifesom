@@ -1,6 +1,8 @@
 import makeWASocket, {
   DisconnectReason,
+  fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
+  type WAVersion,
   type WASocket,
 } from "@whiskeysockets/baileys";
 import { Boom } from "@hapi/boom";
@@ -94,13 +96,50 @@ function backoffMs(attempt: number): number {
   return Math.min(5 * 60_000, 2_000 * 2 ** Math.min(attempt, 8));
 }
 
+/**
+ * The WhatsApp Web version to announce, looked up afresh on every connect.
+ *
+ * WhatsApp retires old client versions without notice, and a retired version
+ * is refused at the door with a bare "Connection Failure" (status 405) on
+ * every attempt -- the session is fine, the number is fine, and nothing
+ * recovers until the version changes. The one compiled into the library goes
+ * stale the day WhatsApp moves on; asking the Baileys repository for the
+ * current one means the next retirement heals itself on the next reconnect
+ * instead of waiting for a redeploy. (1 Dec 2026: rc14's 2.3000.1043857760
+ * was retired and the line was down for two days.)
+ *
+ * Bounded by a timeout and falling back to the bundled version, so GitHub
+ * being slow or down can never stop us connecting.
+ */
+async function waVersion(): Promise<WAVersion | undefined> {
+  try {
+    const result = await Promise.race([
+      fetchLatestBaileysVersion(),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("timed out")), 10_000),
+      ),
+    ]);
+    if (!result.isLatest) {
+      logger.warn({ version: result.version }, "latest WA version unavailable -- using bundled");
+    }
+    return result.version;
+  } catch (err) {
+    logger.warn({ err }, "WA version lookup failed -- using bundled");
+    return undefined;
+  }
+}
+
 export async function connect(): Promise<void> {
   const { state: authState, saveCreds } = await loadSupabaseAuthState(supabase);
 
   state.connection = "connecting";
   await report();
 
+  const version = await waVersion();
+  logger.info({ version }, "connecting");
+
   const sock = makeWASocket({
+    ...(version ? { version } : {}),
     auth: {
       creds: authState.creds,
       // Signal keys are read repeatedly while decrypting a conversation.
@@ -206,8 +245,13 @@ export async function connect(): Promise<void> {
       const loggedOut = statusCode === DisconnectReason.loggedOut;
 
       state.connection = "closed";
-      state.lastError =
-        lastDisconnect?.error?.message ?? `closed with status ${statusCode}`;
+      // The status code is the only thing that tells the failures apart --
+      // "Connection Failure" is the same text for a retired client version
+      // (405), a restricted number (403) and a server hiccup (500) -- so it
+      // goes into the error the health email quotes.
+      state.lastError = lastDisconnect?.error?.message
+        ? `${lastDisconnect.error.message} (status ${statusCode ?? "unknown"})`
+        : `closed with status ${statusCode}`;
       logger.error({ statusCode, loggedOut }, "connection closed");
 
       if (loggedOut) {

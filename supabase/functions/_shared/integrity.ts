@@ -36,6 +36,29 @@ export interface AttemptFacts {
   scorePercent: number | null;
   snapshots: number;
   audioClips: number;
+  /**
+   * Every written answer on the attempt as plain text, joined. Used for the
+   * copying, speed and formatting checks; empty where nothing was written.
+   */
+  writtenText?: string;
+  /** What the exam page and the server recorded during the sitting. */
+  events?: IntegrityEvents;
+}
+
+/** Counts of the recorded events that bear on integrity. */
+export interface IntegrityEvents {
+  /** Pastes and drag-and-drops the exam page refused. */
+  pasteBlocked: number;
+  /** Edits that added a large block of text at once (clipboard chips, autofill). */
+  largeInserts: number;
+  /** Autosaves where an answer grew faster than anyone types, measured by the server. */
+  answerBursts: number;
+  /** Times focus left the exam without the tab being hidden (split screen, floating apps). */
+  focusLost: number;
+  /** Seconds spent away across those times. */
+  focusLostSeconds: number;
+  /** Refused attempts to use the portal's AI during the sitting. */
+  aiBlocked: number;
 }
 
 export interface Signal {
@@ -48,7 +71,14 @@ export interface Signal {
     | "shared_network"
     | "same_browser"
     | "matching_answers"
-    | "no_footage";
+    | "no_footage"
+    | "copied_from_notes"
+    | "typing_speed"
+    | "paste_attempts"
+    | "answer_bursts"
+    | "paste_formatting"
+    | "ai_attempt"
+    | "left_the_app";
   /** What was measured, in plain words. Carries the numbers. */
   detail: string;
   /** 1 worth a glance, 2 worth checking, 3 look at this one first. */
@@ -102,11 +132,127 @@ export const MIN_SHARED_QUESTIONS = 5;
 /** An attempt this much faster than the cohort's middle is unusual for this paper. */
 export const FAST_FRACTION = 0.4;
 
-export const reviewAttempts = (attempts: AttemptFacts[]): RankedAttempt[] => {
+/** Identical words in a row before a match with the notes stops being coincidence. */
+export const COPY_RUN = 8;
+/** Below this many written words a percentage copied says nothing. */
+export const MIN_WORDS_FOR_COPYING = 50;
+/** A sitting this many times faster than the paper's middle is worth checking. */
+export const SPEED_MULTIPLE = 2.5;
+/** And never below this, so a slow cohort does not make normal typing look fast. */
+export const MIN_SUSPECT_CPM = 200;
+/** Below this many characters a speed means nothing. */
+export const MIN_CHARS_FOR_SPEED = 300;
+
+const words = (text: string): string[] =>
+  (text.toLowerCase().replace(/’/g, "'").match(/[a-z0-9']+/g) ?? []);
+
+/**
+ * Scripture quoted from memory is not copying, even when the notes quote the
+ * same verse. A copied stretch is set aside when it reads as a verse: King
+ * James wording, or a short stretch beside a chapter-and-verse reference.
+ */
+const KJV = /\b(thee|thou|thy|thine|unto|hath|ye|saith|shalt|doth|whereunto|spue|strengtheneth|partakers)\b/i;
+const VERSE_REF = /\b\d?\s?[A-Z][a-z]+\.?\s\d{1,3}:\d{1,3}/;
+
+export interface CopyMeasure {
+  words: number;
+  copiedWords: number;
+  /** The longest unbroken run of words identical to the notes. */
+  longestRun: number;
+}
+
+/**
+ * How much of `text` repeats `material` word for word.
+ *
+ * Counts every word inside a run of at least COPY_RUN words that also appears
+ * in the material, ignoring runs that merely repeat the question and runs that
+ * read as a quoted Bible verse.
+ */
+export const copiedFromNotes = (
+  text: string,
+  material: string,
+  questions: string[] = [],
+): CopyMeasure => {
+  const raw = [...(text ?? "").matchAll(/[A-Za-z0-9'’]+/g)];
+  const w = raw.map((m) => m[0].toLowerCase().replace(/’/g, "'"));
+  if (w.length < COPY_RUN || !material) return { words: w.length, copiedWords: 0, longestRun: 0 };
+
+  const grams = (list: string[]) => {
+    const set = new Set<string>();
+    for (let i = 0; i + COPY_RUN <= list.length; i += 1) set.add(list.slice(i, i + COPY_RUN).join(" "));
+    return set;
+  };
+  const fromNotes = grams(words(material));
+  const fromQuestions = grams(questions.flatMap((q) => [...words(q), "\u0000"]));
+
+  const covered = new Array<boolean>(w.length).fill(false);
+  for (let i = 0; i + COPY_RUN <= w.length; i += 1) {
+    const gram = w.slice(i, i + COPY_RUN).join(" ");
+    if (fromNotes.has(gram) && !fromQuestions.has(gram)) covered.fill(true, i, i + COPY_RUN);
+  }
+
+  let copiedWords = 0;
+  let longestRun = 0;
+  for (let i = 0; i < w.length;) {
+    if (!covered[i]) { i += 1; continue; }
+    let j = i;
+    while (j < w.length && covered[j]) j += 1;
+    const from = raw[i].index!;
+    const to = raw[j - 1].index! + raw[j - 1][0].length;
+    const stretch = text.slice(from, to);
+    // A reference just before or after is how a verse is usually quoted.
+    const around = text.slice(Math.max(0, from - 60), Math.min(text.length, to + 60));
+    const scripture = KJV.test(stretch) || (VERSE_REF.test(around) && j - i < 40);
+    if (!scripture) {
+      copiedWords += j - i;
+      longestRun = Math.max(longestRun, j - i);
+    }
+    i = j;
+  }
+  return { words: w.length, copiedWords, longestRun };
+};
+
+/**
+ * Formatting a phone or keyboard does not produce when typing into the exam
+ * box, but which text copied from a notes app, a document or an AI chat
+ * carries with it — and phrasing an AI tool uses about a document it was given.
+ */
+export const pasteFormatting = (text: string): string[] => {
+  const found: string[] = [];
+  if (/\t/.test(text)) found.push("tab characters");
+  if (/[•●▪◦\uf0b7]/.test(text)) found.push("bullet symbols");
+  if (/\*\*[^*]+\*\*|^#{1,3} /m.test(text)) found.push("markdown formatting");
+  if (/\b(per|according to|from) the (handout|document|text provided|provided text)\b|\bthe handout (says|holds|states|builds|defines)\b/i.test(text)) {
+    found.push('refers to "the handout" the way an AI tool describes a document');
+  }
+  return found;
+};
+
+export interface ReviewOptions {
+  /** The full text of the exam course's material, for the copying check. */
+  materialText?: string;
+  /** The paper's question texts, so repeating a question is not counted as copying. */
+  questionTexts?: string[];
+}
+
+export const reviewAttempts = (
+  attempts: AttemptFacts[],
+  options: ReviewOptions = {},
+): RankedAttempt[] => {
   const durations = attempts
     .map((a) => a.durationSeconds)
     .filter((d): d is number => typeof d === "number" && d > 0);
   const middleDuration = median(durations);
+
+  // Writing speed is characters written over minutes in the paper, which
+  // includes reading and thinking, so it understates the real typing speed.
+  // Compared with this paper's own middle, never with another exam's.
+  const speedOf = (a: AttemptFacts): number | null => {
+    const chars = (a.writtenText ?? "").trim().length;
+    if (!a.durationSeconds || a.durationSeconds < 60 || chars < MIN_CHARS_FOR_SPEED) return null;
+    return chars / (a.durationSeconds / 60);
+  };
+  const middleSpeed = median(attempts.map(speedOf).filter((v): v is number => v !== null));
 
   // Networks and devices are only interesting where they are shared, so the
   // counting happens once rather than per attempt.
@@ -215,6 +361,71 @@ export const reviewAttempts = (attempts: AttemptFacts[]): RankedAttempt[] => {
         } on the same browser. Households and shared computers look the same as anything else, so this is a question to ask rather than a finding.`,
         weight: 2,
       });
+    }
+
+    const text = a.writtenText ?? "";
+
+    if (options.materialText && text) {
+      const copy = copiedFromNotes(text, options.materialText, options.questionTexts ?? []);
+      const pct = copy.words ? (100 * copy.copiedWords) / copy.words : 0;
+      if (copy.words >= MIN_WORDS_FOR_COPYING && (pct >= 20 || copy.longestRun >= 40)) {
+        signals.push({
+          kind: "copied_from_notes",
+          detail: `${Math.round(pct)}% of the written answers (${copy.copiedWords} of ${copy.words} words) match the course notes word for word, the longest run ${copy.longestRun} words. Bible verses are not counted. Close study can explain short runs; long unbroken ones are worth reading side by side with the notes.`,
+          weight: pct >= 50 || copy.longestRun >= 40 ? 3 : pct >= 30 ? 2 : 1,
+        });
+      }
+    }
+
+    const speed = speedOf(a);
+    if (speed !== null && middleSpeed !== null && speed >= Math.max(MIN_SUSPECT_CPM, middleSpeed * SPEED_MULTIPLE)) {
+      signals.push({
+        kind: "typing_speed",
+        detail: `Wrote ${Math.round(speed)} characters a minute across the sitting, ${(speed / middleSpeed).toFixed(1)} times this paper's middle of ${Math.round(middleSpeed)}. That includes reading time, so the real typing speed was higher still.`,
+        weight: speed >= middleSpeed * 4 ? 3 : 2,
+      });
+    }
+
+    const formatting = text ? pasteFormatting(text) : [];
+    if (formatting.length) {
+      signals.push({
+        kind: "paste_formatting",
+        detail: `The answers contain ${formatting.join(", ")}, which typing into the exam box does not produce.`,
+        weight: 3,
+      });
+    }
+
+    const ev = a.events;
+    if (ev) {
+      const pastes = ev.pasteBlocked + ev.largeInserts;
+      if (pastes > 0) {
+        signals.push({
+          kind: "paste_attempts",
+          detail: `Tried to paste or insert a block of text ${pastes} time${pastes === 1 ? "" : "s"}. The exam page refused ${pastes === 1 ? "it" : "them"}.`,
+          weight: pastes >= 3 ? 3 : 2,
+        });
+      }
+      if (ev.answerBursts > 0) {
+        signals.push({
+          kind: "answer_bursts",
+          detail: `An answer grew faster than anyone types ${ev.answerBursts} time${ev.answerBursts === 1 ? "" : "s"}, measured by the server between autosaves.`,
+          weight: 3,
+        });
+      }
+      if (ev.aiBlocked > 0) {
+        signals.push({
+          kind: "ai_attempt",
+          detail: `Tried to use the portal's AI assistant during the paper ${ev.aiBlocked} time${ev.aiBlocked === 1 ? "" : "s"}; it was refused.`,
+          weight: 3,
+        });
+      }
+      if (ev.focusLost > 0) {
+        signals.push({
+          kind: "left_the_app",
+          detail: `The exam lost focus ${ev.focusLost} time${ev.focusLost === 1 ? "" : "s"} without the tab being hidden, ${Math.round(ev.focusLostSeconds)} seconds in all. Split screen and floating apps look like this; so does a notification being opened.`,
+          weight: ev.focusLostSeconds >= 60 ? 2 : 1,
+        });
+      }
     }
 
     if (a.snapshots === 0 && a.audioClips === 0) {

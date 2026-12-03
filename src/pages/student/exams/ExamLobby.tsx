@@ -289,6 +289,12 @@ export default function ExamLobby() {
   if (exam.block_shortcuts) {
     checks.push({ key: "shortcuts", mark: "warn", text: "Copy, paste, right-click and developer tools are disabled" });
   }
+  checks.push({
+    key: "own-words",
+    mark: "warn",
+    text: "Type every answer yourself, in your own words",
+    detail: "Pasting is blocked and every attempt is recorded, as is leaving the exam for another app. Answers are compared with the course notes, and copying them word for word is reported to staff.",
+  });
 
   const MARK_STYLE: Record<Mark, { cls: string; label: string; icon: React.ReactNode }> = {
     ok: { cls: "bg-[#157F5B] text-white", label: "Ready", icon: <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" /> },

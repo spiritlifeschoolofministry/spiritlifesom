@@ -23,7 +23,7 @@
  */
 import { chainFailureResponse, corsHeaders, guard, json } from "../_shared/ai-guard.ts";
 import { runChain } from "../_shared/ai-chain.ts";
-import { reviewAttempts, type AttemptFacts } from "../_shared/integrity.ts";
+import { type AttemptFacts, type IntegrityEvents, reviewAttempts } from "../_shared/integrity.ts";
 
 /** How many attempts get a written note. The rest are returned with their
     signals and no prose, which is all a quiet attempt needs. */
@@ -56,10 +56,10 @@ Deno.serve(async (req) => {
 
     const { data: exam } = await service
       .from("exams")
-      .select("id, title, duration_minutes")
+      .select("id, title, duration_minutes, course_id")
       .eq("id", examId)
       .maybeSingle();
-    const examRow = exam as { title?: string; duration_minutes?: number } | null;
+    const examRow = exam as { title?: string; duration_minutes?: number; course_id?: string | null } | null;
     if (!examRow) return json({ error: "That exam is gone." }, 404);
 
     const { data: attempts } = await service
@@ -78,7 +78,7 @@ Deno.serve(async (req) => {
     const attemptIds = rows.map((r) => String(r.id));
     const studentIds = [...new Set(rows.map((r) => String(r.student_id)))];
 
-    const [{ data: answers }, { data: snaps }, { data: clips }, { data: students }] =
+    const [{ data: answers }, { data: snaps }, { data: clips }, { data: students }, { data: events }, { data: materials }, { data: paper }] =
       await Promise.all([
         service.from("exam_answers").select("attempt_id, question_id, answer").in(
           "attempt_id",
@@ -90,7 +90,36 @@ Deno.serve(async (req) => {
           "id",
           studentIds,
         ),
+        service.from("exam_events").select("attempt_id, event_type, event_data").in("attempt_id", attemptIds)
+          .in("event_type", ["paste_blocked", "large_insert", "answer_burst", "focus_lost", "ai_blocked"]),
+        // The course's own notes, for the copying check. The full text where it
+        // was captured, the opening excerpt otherwise.
+        examRow.course_id
+          ? service.from("course_materials").select("ai_text, ai_excerpt").eq("course_id", examRow.course_id)
+          : Promise.resolve({ data: [] }),
+        service.from("exam_questions").select("question_bank(question_text)").eq("exam_id", examId),
       ]);
+
+    const materialText = ((materials ?? []) as { ai_text: string | null; ai_excerpt: string | null }[])
+      .map((m) => m.ai_text || m.ai_excerpt || "").join("\n\n");
+    const questionTexts = ((paper ?? []) as { question_bank: { question_text?: string } | null }[])
+      .map((row) => String(row.question_bank?.question_text ?? ""));
+
+    // Recorded events per attempt.
+    const eventsByAttempt = new Map<string, IntegrityEvents>();
+    for (const row of (events ?? []) as { attempt_id: string; event_type: string; event_data: Record<string, unknown> | null }[]) {
+      const e = eventsByAttempt.get(row.attempt_id) ??
+        { pasteBlocked: 0, largeInserts: 0, answerBursts: 0, focusLost: 0, focusLostSeconds: 0, aiBlocked: 0 };
+      if (row.event_type === "paste_blocked") e.pasteBlocked += 1;
+      if (row.event_type === "large_insert") e.largeInserts += 1;
+      if (row.event_type === "answer_burst") e.answerBursts += 1;
+      if (row.event_type === "ai_blocked") e.aiBlocked += 1;
+      if (row.event_type === "focus_lost") {
+        e.focusLost += 1;
+        e.focusLostSeconds += Number(row.event_data?.seconds) || 0;
+      }
+      eventsByAttempt.set(row.attempt_id, e);
+    }
 
     const studentRows = (students ?? []) as {
       id: string;
@@ -124,10 +153,16 @@ Deno.serve(async (req) => {
     // Answers keyed per attempt, stringified so two answers compare as equal
     // only when they are actually the same choice.
     const answersByAttempt = new Map<string, Record<string, string>>();
+    // The written words alone, for the copying, speed and formatting checks.
+    const textByAttempt = new Map<string, string>();
     for (const row of (answers ?? []) as Record<string, unknown>[]) {
       const id = String(row.attempt_id);
       if (!answersByAttempt.has(id)) answersByAttempt.set(id, {});
       answersByAttempt.get(id)![String(row.question_id)] = JSON.stringify(row.answer ?? null);
+      if (typeof row.answer === "string" && row.answer.trim()) {
+        const plain = row.answer.replace(/<[^>]+>/g, " ");
+        textByAttempt.set(id, `${textByAttempt.get(id) ?? ""}\n\n${plain}`);
+      }
     }
 
     const facts: AttemptFacts[] = rows
@@ -144,9 +179,11 @@ Deno.serve(async (req) => {
           attemptId: String(r.id),
           studentId: String(r.student_id),
           studentName: name,
-          durationSeconds: r.duration_used_seconds === null
-            ? null
-            : Number(r.duration_used_seconds),
+          // duration_used_seconds has never been written (0 on every attempt),
+          // so the sitting's length comes from its own start and submit times.
+          durationSeconds: r.started_at && r.submitted_at
+            ? Math.max(0, (Date.parse(String(r.submitted_at)) - Date.parse(String(r.started_at))) / 1000)
+            : null,
           tabSwitches: Number(r.tab_switch_count ?? 0),
           fullscreenExits: Number(r.fullscreen_exits ?? 0),
           submissionReason: r.submission_reason === null ? null : String(r.submission_reason),
@@ -164,10 +201,12 @@ Deno.serve(async (req) => {
             : null,
           snapshots: snapCount.get(String(r.id)) ?? 0,
           audioClips: clipCount.get(String(r.id)) ?? 0,
+          writtenText: textByAttempt.get(String(r.id)) ?? "",
+          events: eventsByAttempt.get(String(r.id)),
         };
       });
 
-    const ranked = reviewAttempts(facts);
+    const ranked = reviewAttempts(facts, { materialText, questionTexts });
     const worthNarrating = ranked.filter((r) => r.signals.length > 0).slice(0, MAX_NARRATED);
 
     // A clean exam needs no model at all. Saying so costs nothing and spends
