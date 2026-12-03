@@ -43,6 +43,13 @@ export interface AttemptFacts {
   writtenText?: string;
   /** What the exam page and the server recorded during the sitting. */
   events?: IntegrityEvents;
+  /** The longest stretch, in seconds, with no saved webcam snapshot. */
+  longestCameraGapSeconds?: number | null;
+  /** Seconds of audio recorded, against the sitting's length. */
+  audioSeconds?: number | null;
+  /** Whether this paper required the camera / microphone. */
+  cameraRequired?: boolean;
+  microphoneRequired?: boolean;
 }
 
 /** Counts of the recorded events that bear on integrity. */
@@ -78,7 +85,9 @@ export interface Signal {
     | "answer_bursts"
     | "paste_formatting"
     | "ai_attempt"
-    | "left_the_app";
+    | "left_the_app"
+    | "camera_gap"
+    | "missing_audio";
   /** What was measured, in plain words. Carries the numbers. */
   detail: string;
   /** 1 worth a glance, 2 worth checking, 3 look at this one first. */
@@ -424,6 +433,27 @@ export const reviewAttempts = (
           kind: "left_the_app",
           detail: `The exam lost focus ${ev.focusLost} time${ev.focusLost === 1 ? "" : "s"} without the tab being hidden, ${Math.round(ev.focusLostSeconds)} seconds in all. Split screen and floating apps look like this; so does a notification being opened.`,
           weight: ev.focusLostSeconds >= 60 ? 2 : 1,
+        });
+      }
+    }
+
+    if (a.cameraRequired && (a.longestCameraGapSeconds ?? 0) >= 180) {
+      const minutes = Math.round((a.longestCameraGapSeconds ?? 0) / 60);
+      signals.push({
+        kind: "camera_gap",
+        detail: `No webcam picture was saved for ${minutes} minute${minutes === 1 ? "" : "s"} in a row. A poor connection or a phone locking can do this; so can a covered or switched-off camera.`,
+        weight: minutes >= 10 ? 3 : 2,
+      });
+    }
+    if (a.microphoneRequired && a.durationSeconds && a.durationSeconds > 300 && typeof a.audioSeconds === "number") {
+      const share = a.audioSeconds / a.durationSeconds;
+      if (share < 0.5) {
+        signals.push({
+          kind: "missing_audio",
+          detail: a.audioSeconds === 0
+            ? "No sound was recorded at all, though this paper required the microphone."
+            : `Sound was recorded for only ${Math.round(share * 100)}% of the sitting.`,
+          weight: share === 0 ? 3 : 2,
         });
       }
     }

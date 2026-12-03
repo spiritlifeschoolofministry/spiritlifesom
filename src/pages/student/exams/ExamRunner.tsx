@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { QuestionRenderer } from "@/components/exam/QuestionRenderer";
 import WebcamProctor from "@/components/exam/WebcamProctor";
-import AudioProctor from "@/components/exam/AudioProctor";
+import AudioProctor, { canRecordAudio } from "@/components/exam/AudioProctor";
 import { browserInstallId, formatDuration, generateFingerprint, generateSessionId, isAnswered } from "@/lib/exam-utils";
 import { fullscreenSupported, isFullscreen, requestFullscreen, exitFullscreen, onFullscreenChange } from "@/lib/fullscreen";
 import { edgeErrorMessage } from "@/lib/edge-error";
@@ -391,6 +391,16 @@ export default function ExamRunner() {
     beginDeviceGrace("camera", reason);
   }, [beginDeviceGrace]);
 
+  // When the last snapshot and audio clip were saved. Recording can stop
+  // without the device ever reporting it — the camera gives no picture, an
+  // upload keeps failing, the recorder never starts — and sittings ran for up
+  // to 19 minutes like that. The watchdog below treats a long silence as the
+  // device being lost.
+  const lastSnapshotAtRef = useRef(Date.now());
+  const lastClipAtRef = useRef(Date.now());
+  const onSnapshotSaved = useCallback(() => { lastSnapshotAtRef.current = Date.now(); }, []);
+  const onClipSaved = useCallback(() => { lastClipAtRef.current = Date.now(); }, []);
+
   /**
    * Losing the microphone is treated exactly as losing the camera: entry was
    * gated on it working.
@@ -398,6 +408,28 @@ export default function ExamRunner() {
   const handleMicLost = useCallback((reason: string) => {
     beginDeviceGrace("microphone", reason);
   }, [beginDeviceGrace]);
+
+  useEffect(() => {
+    if (!exam || !attempt) return;
+    // Counted from now, so a resumed paper is not caught by the gap before it.
+    lastSnapshotAtRef.current = Date.now();
+    lastClipAtRef.current = Date.now();
+    const snapshotLimit = Math.max(90, 3 * (exam.snapshot_interval_seconds ?? 30)) * 1000;
+    const clipLimit = (2 * Math.max(15, exam.audio_clip_seconds ?? 60) + 30) * 1000;
+    const timer = setInterval(() => {
+      if (submittedRef.current) return;
+      const now = Date.now();
+      if (exam.enable_webcam_proctoring && now - lastSnapshotAtRef.current > snapshotLimit) {
+        lastSnapshotAtRef.current = now;
+        beginDeviceGrace("camera", "No camera picture has been recorded for a while");
+      }
+      if (exam.enable_audio_proctoring && now - lastClipAtRef.current > clipLimit) {
+        lastClipAtRef.current = now;
+        beginDeviceGrace("microphone", "No sound has been recorded for a while");
+      }
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [exam, attempt, beginDeviceGrace]);
 
   const submitExam = async (reason: string) => {
     if (submittedRef.current) return;
@@ -454,6 +486,9 @@ export default function ExamRunner() {
         );
         stream.getTracks().forEach((t) => t.stop());
         if (cancelled || submittedRef.current) return;
+        // A working microphone is no use if this browser cannot record it;
+        // without this the paper would "restore" and lose it again forever.
+        if (deviceGrace.device === "microphone" && !canRecordAudio()) return;
         gracedDevicesRef.current.delete(deviceGrace.device);
         setDeviceGrace(null);
         setProctorEpoch((n) => n + 1);
@@ -519,6 +554,7 @@ export default function ExamRunner() {
         <WebcamProctor
           key={`cam-${proctorEpoch}`}
           onCameraLost={handleCameraLost}
+          onCaptured={onSnapshotSaved}
           attemptId={attempt.id}
           examId={exam.id}
           studentId={attempt.student_id}
@@ -529,6 +565,7 @@ export default function ExamRunner() {
         <AudioProctor
           key={`mic-${proctorEpoch}`}
           onMicLost={handleMicLost}
+          onCaptured={onClipSaved}
           attemptId={attempt.id}
           examId={exam.id}
           studentId={attempt.student_id}
@@ -576,13 +613,21 @@ export default function ExamRunner() {
         </div>
       )}
 
+      {/* The camera and microphone are compulsory: while one is missing the
+          questions are covered, as they are outside fullscreen, and the paper
+          is submitted when the countdown ends. It used to be a banner over a
+          paper that stayed fully usable. */}
       {deviceGrace && (
-        <div className="bg-destructive text-destructive-foreground px-4 py-2 flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4 shrink-0" />
-          <p className="text-sm">
-            <strong>{deviceGrace.reason}.</strong> This exam requires your {deviceGrace.device}. Turn it back on and
-            the exam carries on by itself — your answers are saved. Submitting in {deviceGrace.secondsLeft}s.
-          </p>
+        <div className="fixed inset-0 z-50 bg-background/98 backdrop-blur-sm flex items-center justify-center p-6" role="alertdialog" aria-labelledby="device-lost-title">
+          <Card className="max-w-md p-6 text-center space-y-3">
+            <ShieldAlert className="w-8 h-8 text-destructive mx-auto" />
+            <h1 id="device-lost-title" className="text-lg font-bold">Turn your {deviceGrace.device} back on</h1>
+            <p className="text-sm text-muted-foreground">
+              <strong>{deviceGrace.reason}.</strong> This exam must be recorded the whole time. Your questions are
+              hidden until your {deviceGrace.device} is working again, and your answers are saved. If it is not back
+              in <strong>{deviceGrace.secondsLeft} seconds</strong>, your exam is submitted.
+            </p>
+          </Card>
         </div>
       )}
 

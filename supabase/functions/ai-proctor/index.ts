@@ -56,10 +56,13 @@ Deno.serve(async (req) => {
 
     const { data: exam } = await service
       .from("exams")
-      .select("id, title, duration_minutes, course_id")
+      .select("id, title, duration_minutes, course_id, enable_webcam_proctoring, enable_audio_proctoring")
       .eq("id", examId)
       .maybeSingle();
-    const examRow = exam as { title?: string; duration_minutes?: number; course_id?: string | null } | null;
+    const examRow = exam as {
+      title?: string; duration_minutes?: number; course_id?: string | null;
+      enable_webcam_proctoring?: boolean; enable_audio_proctoring?: boolean;
+    } | null;
     if (!examRow) return json({ error: "That exam is gone." }, 404);
 
     const { data: attempts } = await service
@@ -84,8 +87,8 @@ Deno.serve(async (req) => {
           "attempt_id",
           attemptIds,
         ),
-        service.from("exam_snapshots").select("attempt_id").in("attempt_id", attemptIds),
-        service.from("exam_audio_clips").select("attempt_id").in("attempt_id", attemptIds),
+        service.from("exam_snapshots").select("attempt_id, captured_at").in("attempt_id", attemptIds),
+        service.from("exam_audio_clips").select("attempt_id, duration_seconds").in("attempt_id", attemptIds),
         service.from("students").select("id, student_code, is_staff_preview, profile_id").in(
           "id",
           studentIds,
@@ -150,6 +153,26 @@ Deno.serve(async (req) => {
     const snapCount = count(snaps, "attempt_id");
     const clipCount = count(clips, "attempt_id");
 
+    // Recording coverage: the longest run without a snapshot (including before
+    // the first and after the last), and the seconds of audio recorded.
+    const snapTimes = new Map<string, number[]>();
+    for (const row of (snaps ?? []) as { attempt_id: string; captured_at: string }[]) {
+      if (!snapTimes.has(row.attempt_id)) snapTimes.set(row.attempt_id, []);
+      snapTimes.get(row.attempt_id)!.push(Date.parse(row.captured_at));
+    }
+    const audioSeconds = new Map<string, number>();
+    for (const row of (clips ?? []) as { attempt_id: string; duration_seconds: number | null }[]) {
+      audioSeconds.set(row.attempt_id, (audioSeconds.get(row.attempt_id) ?? 0) + (Number(row.duration_seconds) || 0));
+    }
+    const longestGap = (r: Record<string, unknown>): number | null => {
+      if (!r.started_at || !r.submitted_at) return null;
+      const points = [Date.parse(String(r.started_at)), ...(snapTimes.get(String(r.id)) ?? []), Date.parse(String(r.submitted_at))]
+        .sort((x, y) => x - y);
+      let gap = 0;
+      for (let i = 1; i < points.length; i += 1) gap = Math.max(gap, points[i] - points[i - 1]);
+      return gap / 1000;
+    };
+
     // Answers keyed per attempt, stringified so two answers compare as equal
     // only when they are actually the same choice.
     const answersByAttempt = new Map<string, Record<string, string>>();
@@ -202,6 +225,10 @@ Deno.serve(async (req) => {
           snapshots: snapCount.get(String(r.id)) ?? 0,
           audioClips: clipCount.get(String(r.id)) ?? 0,
           writtenText: textByAttempt.get(String(r.id)) ?? "",
+          longestCameraGapSeconds: longestGap(r),
+          audioSeconds: audioSeconds.get(String(r.id)) ?? 0,
+          cameraRequired: !!examRow.enable_webcam_proctoring,
+          microphoneRequired: !!examRow.enable_audio_proctoring,
           events: eventsByAttempt.get(String(r.id)),
         };
       });

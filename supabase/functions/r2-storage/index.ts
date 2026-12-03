@@ -98,15 +98,30 @@ async function settle(decision: Decision, caller: Caller): Promise<{ allow: bool
   return member || owner ? { allow: true } : { allow: false, reason: "That project file is not yours." };
 }
 
+/** The `role` claim of a JWT, or null. Only meaningful once the gateway has verified it. */
+function jwtRole(token: string): string | null {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "="));
+    return String(JSON.parse(json)?.role ?? "") || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Resolve the caller from their JWT, and their profile role for authorization. */
 async function getCaller(req: Request): Promise<{ user: { id: string } | null; role: string | null; studentId: string | null }> {
   const authHeader = req.headers.get("Authorization");
   if (!authHeader) return { user: null, role: null, studentId: null };
 
   // Server-to-server: staff tooling and scheduled jobs call with the service
-  // role key, which already has full access to everything this guards.
+  // role key, which already has full access to everything this guards. The
+  // platform verifies the token's signature before this code runs
+  // (verify_jwt = true in config.toml), so its role claim can be trusted; the
+  // env copy of the key is not always the same string as the issued one.
   const bearer = authHeader.replace(/^Bearer\s+/i, "");
-  if (serviceKey() && bearer === serviceKey()) {
+  if (bearer === serviceKey() || jwtRole(bearer) === "service_role") {
     return { user: { id: "service" }, role: "service", studentId: null };
   }
 

@@ -24,7 +24,9 @@ export type SignalKind =
   | 'answer_bursts'
   | 'paste_formatting'
   | 'ai_attempt'
-  | 'left_the_app';
+  | 'left_the_app'
+  | 'camera_gap'
+  | 'missing_audio';
 
 export interface Signal {
   kind: SignalKind;
@@ -85,4 +87,6 @@ export const SIGNAL_LABELS: Record<SignalKind, string> = {
   paste_formatting: 'Pasted formatting',
   ai_attempt: 'Tried to use AI',
   left_the_app: 'Left the app',
+  camera_gap: 'Camera gap',
+  missing_audio: 'Missing sound',
 };

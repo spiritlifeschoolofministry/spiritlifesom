@@ -19,6 +19,9 @@ const CLIENT_EVENTS = new Set(["tab_switch", "fullscreen_exit", "paste_blocked",
  * typed offline for a while and then reconnected is not caught by it.
  */
 const BURST_CHARS = 200;
+
+/** Seconds without a saved snapshot after which the server ends the sitting. */
+const CAMERA_SILENCE_LIMIT = 180;
 const BURST_CPM = 600;
 
 /** The visible text of an answer, whatever shape it was saved in. */
@@ -271,6 +274,42 @@ Deno.serve(async (req) => {
         .from("exam_attempts")
         .update({ last_heartbeat_at: nowIso })
         .eq("id", attempt_id);
+    }
+
+    // The camera and microphone are compulsory, and the exam page watches for
+    // recording stopping — but the page is the student's to tamper with. So the
+    // server checks too: if the newest saved snapshot or clip is older than
+    // this, the sitting is ended, with the device recorded as the reason. The
+    // page's own countdown fires well before, so an honest student who loses a
+    // device sees the warning first.
+    if (!limitExceeded) {
+      const { data: rules } = await admin
+        .from("exams")
+        .select("enable_webcam_proctoring, enable_audio_proctoring, audio_clip_seconds")
+        .eq("id", attempt.exam_id)
+        .maybeSingle();
+      const started = Date.parse(attempt.started_at ?? nowIso);
+      const newest = async (table: string, column: string) => {
+        const { data } = await admin.from(table).select(column).eq("attempt_id", attempt_id)
+          .order(column, { ascending: false }).limit(1).maybeSingle();
+        const at = (data as Record<string, string> | null)?.[column];
+        return at ? Date.parse(at) : started;
+      };
+      const silentFor = async (table: string, column: string) => (Date.now() - await newest(table, column)) / 1000;
+      const clipLimit = 2 * Math.max(15, Number(rules?.audio_clip_seconds ?? 60)) + 120;
+
+      if (rules?.enable_webcam_proctoring && await silentFor("exam_snapshots", "captured_at") > CAMERA_SILENCE_LIMIT) {
+        limitExceeded = { reason: "camera_blocked", message: "No camera picture was recorded for 3 minutes" };
+      } else if (rules?.enable_audio_proctoring && await silentFor("exam_audio_clips", "recorded_at") > clipLimit) {
+        limitExceeded = { reason: "microphone_blocked", message: "No sound was recorded for several minutes" };
+      }
+      if (limitExceeded) {
+        await admin.from("exam_events").insert({
+          attempt_id,
+          event_type: "recording_stopped",
+          event_data: { reason: limitExceeded.reason },
+        });
+      }
     }
 
     return new Response(

@@ -122,3 +122,15 @@ describe('reviewAttempts: new signals', () => {
     expect(kinds(reviewAttempts([...cohort(), quiet], { materialText: NOTES }), 'q')).toEqual([]);
   });
 });
+
+describe('reviewAttempts: recording coverage', () => {
+  const base = { attemptId: 'r', cameraRequired: true, microphoneRequired: true, durationSeconds: 2400 };
+  it('flags a long camera gap and missing sound', () => {
+    const k = kinds(reviewAttempts([attempt({ ...base, longestCameraGapSeconds: 1170, audioSeconds: 0 })]), 'r');
+    expect(k).toEqual(expect.arrayContaining(['camera_gap', 'missing_audio']));
+  });
+  it('stays quiet on normal coverage, or when the paper did not require recording', () => {
+    expect(kinds(reviewAttempts([attempt({ ...base, longestCameraGapSeconds: 34, audioSeconds: 2300 })]), 'r')).toEqual([]);
+    expect(kinds(reviewAttempts([attempt({ ...base, cameraRequired: false, microphoneRequired: false, longestCameraGapSeconds: 1170, audioSeconds: 0 })]), 'r')).toEqual([]);
+  });
+});

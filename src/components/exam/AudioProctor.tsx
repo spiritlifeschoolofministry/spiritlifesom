@@ -11,6 +11,8 @@ interface Props {
   clipSeconds?: number;
   /** Called when the microphone stops during the exam, for whatever reason. */
   onMicLost?: (reason: string) => void;
+  /** Called each time a clip is saved, so the runner can tell when they stop. */
+  onCaptured?: () => void;
 }
 
 /**
@@ -31,6 +33,9 @@ function pickMimeType(): string | null {
   return MIME_CANDIDATES.find((t) => MediaRecorder.isTypeSupported(t)) ?? null;
 }
 
+/** Whether this browser can record audio at all. */
+export const canRecordAudio = (): boolean => pickMimeType() !== null;
+
 function extensionFor(mime: string): string {
   if (mime.includes("mp4")) return "m4a";
   if (mime.includes("ogg")) return "ogg";
@@ -45,7 +50,7 @@ function extensionFor(mime: string): string {
  * by timeslice: only the first timeslice chunk carries the container header, so
  * the later ones would not play on their own.
  */
-export default function AudioProctor({ attemptId, examId, studentId, clipSeconds = 60, onMicLost }: Props) {
+export default function AudioProctor({ attemptId, examId, studentId, clipSeconds = 60, onMicLost, onCaptured }: Props) {
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const [active, setActive] = useState(false);
@@ -164,7 +169,14 @@ export default function AudioProctor({ attemptId, examId, studentId, clipSeconds
     if (!active) return;
     const stream = streamRef.current;
     const mimeType = pickMimeType();
-    if (!stream || !mimeType) return;
+    if (!stream) return;
+    // A browser that cannot record audio at all used to sit the whole paper
+    // with no recording and no warning. The microphone is required, so this is
+    // reported the same way as losing it.
+    if (!mimeType) {
+      onMicLost?.("This browser cannot record audio. Use an up-to-date Chrome or Safari");
+      return;
+    }
 
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -187,16 +199,21 @@ export default function AudioProctor({ attemptId, examId, studentId, clipSeconds
       try {
         const file = new File([blob], fileName.split("/").pop()!, { type: blob.type || mimeType });
         await r2Storage.uploadFile(file, fileName);
-        await supabase.from("exam_audio_clips").insert({ ...row, storage_provider: "r2" });
+        const { error: rowError } = await supabase.from("exam_audio_clips").insert({ ...row, storage_provider: "r2" });
+        if (rowError) throw rowError;
         setCount((c) => c + 1);
+        onCaptured?.();
       } catch (err) {
         console.error("R2 audio upload failed, falling back to Supabase:", err);
         const { error: upErr } = await supabase.storage
           .from("proctor-audio")
           .upload(fileName, blob, { contentType: blob.type || mimeType, upsert: false });
         if (!upErr) {
-          await supabase.from("exam_audio_clips").insert({ ...row, storage_provider: "supabase" });
-          setCount((c) => c + 1);
+          const { error: rowError } = await supabase.from("exam_audio_clips").insert({ ...row, storage_provider: "supabase" });
+          if (!rowError) {
+            setCount((c) => c + 1);
+            onCaptured?.();
+          }
         }
       }
     };
@@ -208,6 +225,7 @@ export default function AudioProctor({ attemptId, examId, studentId, clipSeconds
         recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32000 });
       } catch (e) {
         console.error("MediaRecorder could not start:", e);
+        onMicLost?.("The microphone could not start recording");
         return;
       }
       recorderRef.current = recorder;

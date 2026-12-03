@@ -10,13 +10,15 @@ interface Props {
   intervalSeconds?: number;
   /** Called when the camera stops during the exam, for whatever reason. */
   onCameraLost?: (reason: string) => void;
+  /** Called each time a snapshot is saved, so the runner can tell when they stop. */
+  onCaptured?: () => void;
 }
 
 /**
  * Captures a webcam snapshot every N seconds and uploads to Cloudflare R2.
  * Records each upload in the `exam_snapshots` table for admin review.
  */
-export default function WebcamProctor({ attemptId, examId, studentId, intervalSeconds = 30, onCameraLost }: Props) {
+export default function WebcamProctor({ attemptId, examId, studentId, intervalSeconds = 30, onCameraLost, onCaptured }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -121,15 +123,17 @@ export default function WebcamProctor({ attemptId, examId, studentId, intervalSe
           const snapshotFile = new File([blob], `${Date.now()}.jpg`, { type: 'image/jpeg' });
           await r2Storage.uploadFile(snapshotFile, fileName);
           
-          await supabase.from("exam_snapshots").insert({
+          const { error: rowError } = await supabase.from("exam_snapshots").insert({
             attempt_id: attemptId,
             exam_id: examId,
             student_id: studentId,
             storage_path: fileName,
             storage_provider: 'r2'
           });
-          
+          if (rowError) throw rowError;
+
           setCount((c) => c + 1);
+          onCaptured?.();
         } catch (err) {
           console.error("R2 upload failed, falling back to Supabase:", err);
           // Fallback to Supabase if R2 is not configured yet or fails
@@ -138,14 +142,17 @@ export default function WebcamProctor({ attemptId, examId, studentId, intervalSe
             .upload(fileName, blob, { contentType: "image/jpeg", upsert: false });
             
           if (!upErr) {
-            await supabase.from("exam_snapshots").insert({
+            const { error: rowError } = await supabase.from("exam_snapshots").insert({
               attempt_id: attemptId,
               exam_id: examId,
               student_id: studentId,
               storage_path: fileName,
               storage_provider: 'supabase'
             });
-            setCount((c) => c + 1);
+            if (!rowError) {
+              setCount((c) => c + 1);
+              onCaptured?.();
+            }
           }
         }
       }, "image/jpeg", 0.7);
