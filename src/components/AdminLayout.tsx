@@ -43,6 +43,7 @@ import {
   HardDrive,
   Sparkles,
   BadgeDollarSign,
+  Receipt,
   MessageCircle,
   MessagesSquare,
   MessageSquareHeart,
@@ -119,6 +120,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Fees", icon: CreditCard, path: "/admin/fees" },
       { label: "Payments", icon: BadgeDollarSign, path: "/admin/payments" },
+      { label: "Expenses", icon: Receipt, path: "/admin/expenses" },
     ],
   },
   {

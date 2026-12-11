@@ -2129,6 +2129,42 @@ export type Database = {
           },
         ]
       }
+      expenses: {
+        Row: {
+          amount: number
+          category: string
+          cohort_id: string | null
+          created_at: string
+          description: string | null
+          id: string
+          recorded_by: string | null
+          spent_on: string
+          updated_at: string
+        }
+        Insert: {
+          amount: number
+          category: string
+          cohort_id?: string | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          recorded_by?: string | null
+          spent_on?: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          category?: string
+          cohort_id?: string | null
+          created_at?: string
+          description?: string | null
+          id?: string
+          recorded_by?: string | null
+          spent_on?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       fees: {
         Row: {
           adjusted_by: string | null

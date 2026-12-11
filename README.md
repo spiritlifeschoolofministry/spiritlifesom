@@ -373,6 +373,15 @@ The full object schema is served at `/api/schema` — the admin console is gener
 
 **Audit.** Creating, resetting and deleting all write to `audit_logs` under `mailbox.created` / `mailbox.password_reset` / `mailbox.removed`, with the actor taken from the verified token — the edge function runs as the service role, so `auth.uid()` would find nobody.
 
+## Expenses per cohort
+
+Admins record what the school spends under **Money › Expenses** (`/admin/expenses`), alongside the fees it collects.
+
+- **Record expense** — pick a cohort (or **General** for costs that serve the whole school, like rent), a category, amount, date and an optional note. Rows can be edited or deleted.
+- **Collected / Spent / Surplus-or-Deficit** tiles follow the cohort filter. "Collected" is the same figure as on the Fees page (sum of `fees.amount_paid`, waived fees excluded).
+- **By cohort** table (all-cohorts view) shows collected, spent and net for each cohort; click a row to filter to it. **By category** shows where the money went.
+- Data lives in the `expenses` table (migration `20261211090000_cohort_expenses.sql`). Only admins can read or write it (RLS on `get_my_role() = 'admin'`). Run the migration before using the page.
+
 ## Dashboard figures follow the filters
 
 Every headline figure describes **the rows the page is currently showing**, not the whole school. Filter a page to one cohort and the tiles above it recount for that cohort.

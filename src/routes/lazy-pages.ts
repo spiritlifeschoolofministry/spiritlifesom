@@ -103,6 +103,7 @@ export const AdminDashboard = lazyPage(() => import("@/pages/AdminDashboard"));
 export const AdminProfile = lazyPage(() => import("@/pages/admin/Profile"));
 export const AdminStudentProfile = lazyPage(() => import("@/pages/admin/StudentProfile"));
 export const AdminPayments = lazyPage(() => import("@/pages/admin/Payments"));
+export const AdminExpenses = lazyPage(() => import("@/pages/admin/Expenses"));
 export const AdminStudents = lazyPage(() => import("@/pages/AdminStudents"));
 export const AdminAdmissions = lazyPage(() => import("@/pages/AdminAdmissions"));
 export const AdminSettings = lazyPage(() => import("@/pages/AdminSettings"));
@@ -179,6 +180,7 @@ const PAGE_BY_PATH: Record<string, LazyPage> = {
   "/admin/materials": AdminMaterials,
   "/admin/fees": AdminFees,
   "/admin/payments": AdminPayments,
+  "/admin/expenses": AdminExpenses,
   "/admin/announcements": AdminAnnouncements,
   "/admin/calendar": AdminCalendar,
   "/admin/analytics": AdminAnalytics,
