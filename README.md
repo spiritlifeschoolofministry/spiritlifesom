@@ -433,6 +433,7 @@ Changes made after the first-semester integrity review (December 2026).
 - **Zod 4 error messages** use `{ error: "..." }`. The Zod 3 options `errorMap`, `invalid_type_error` and `required_error` no longer exist.
 - **`overrides` in `package.json`** force patched versions of `minimatch`, `glob` and `postcss-selector-parser`, which typescript-eslint, workbox and Tailwind typography would otherwise pull in at vulnerable versions.
 - **PostHog loads after first paint.** `src/main.tsx` imports `posthog-js` dynamically once the page has loaded and the browser is idle, keeping ~160 KB gzipped out of the entry chunk. Don't import it statically.
+- **Supabase CLI 3** (`supabase` dev dependency, `^3.6.0`; was 2.x). Run it as `npx supabase …`. Deploys and remote SQL to production now ask for confirmation, which non-interactive runs give with `--yes`; read-only queries use `supabase db query --remote --read-only`. `--project-ref` and `--linked` still work but are deprecated in favour of `--remote[=<ref>]`. No npm script or CI job calls the CLI. `bun.lockb` was not refreshed, so install with npm.
 - **Known, accepted:** `deepmerge` (low severity, used by `vite-plugin-pwa` at build time only) has no patched release yet.
 
 ## Keeping this README current

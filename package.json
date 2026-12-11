@@ -113,7 +113,7 @@
     "jsdom": "^31.0.0",
     "lovable-tagger": "^1.3.5",
     "postcss": "^8.5.6",
-    "supabase": "^2.76.15",
+    "supabase": "^3.6.0",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.72.2",
