@@ -13,7 +13,16 @@ interface Props {
   onMicLost?: (reason: string) => void;
   /** Called each time a clip is saved, so the runner can tell when they stop. */
   onCaptured?: () => void;
+  /** Called when sound stays loud for a while, as speech does. */
+  onTalking?: (seconds: number) => void;
 }
+
+/** RMS level (0–1) that counts as someone speaking near the microphone. */
+export const TALK_RMS = 0.06;
+/** Seconds of near-continuous loudness before it is flagged. */
+export const TALK_SECONDS = 4;
+/** Minimum gap between two flags, so one conversation is one entry. */
+export const TALK_COOLDOWN_MS = 60_000;
 
 /**
  * Candidate containers, best first. Chrome/Firefox record Opus in WebM; Safari
@@ -50,9 +59,11 @@ function extensionFor(mime: string): string {
  * by timeslice: only the first timeslice chunk carries the container header, so
  * the later ones would not play on their own.
  */
-export default function AudioProctor({ attemptId, examId, studentId, clipSeconds = 60, onMicLost, onCaptured }: Props) {
+export default function AudioProctor({ attemptId, examId, studentId, clipSeconds = 60, onMicLost, onCaptured, onTalking }: Props) {
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const onTalkingRef = useRef(onTalking);
+  onTalkingRef.current = onTalking;
   const [active, setActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [count, setCount] = useState(0);
@@ -140,8 +151,8 @@ export default function AudioProctor({ attemptId, examId, studentId, clipSeconds
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
-  // Live input meter. Purely for the student: it shows the microphone really is
-  // picking sound up, so a muted headset is noticed before the exam is over.
+  // Live input meter, which shows the student the microphone really is picking
+  // sound up, and the talking detector that flags sustained speech.
   useEffect(() => {
     if (!active || !streamRef.current) return;
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -152,11 +163,30 @@ export default function AudioProctor({ attemptId, examId, studentId, clipSeconds
     analyser.fftSize = 512;
     source.connect(analyser);
     const buffer = new Uint8Array(analyser.frequencyBinCount);
+    // Talking detection: a loud tick counts up, a quiet one decays slowly, so
+    // the natural pauses between words do not reset it but a single cough or
+    // door slam never reaches the threshold. Noise suppression is on, which
+    // already strips most steady background hum.
+    let loudMs = 0;
+    let lastFlag = 0;
     const id = setInterval(() => {
       analyser.getByteTimeDomainData(buffer);
       let peak = 0;
-      for (const v of buffer) peak = Math.max(peak, Math.abs(v - 128));
+      let sum = 0;
+      for (const v of buffer) {
+        const d = (v - 128) / 128;
+        peak = Math.max(peak, Math.abs(v - 128));
+        sum += d * d;
+      }
       setLevel(Math.min(1, peak / 90));
+      const rms = Math.sqrt(sum / buffer.length);
+      loudMs = rms > TALK_RMS ? loudMs + 150 : Math.max(0, loudMs - 50);
+      const now = Date.now();
+      if (loudMs >= TALK_SECONDS * 1000 && now - lastFlag > TALK_COOLDOWN_MS) {
+        lastFlag = now;
+        onTalkingRef.current?.(Math.round(loudMs / 1000));
+        loudMs = 0;
+      }
     }, 150);
     return () => {
       clearInterval(id);

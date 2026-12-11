@@ -9,6 +9,7 @@ import { Progress } from "@/components/ui/progress";
 import { QuestionRenderer } from "@/components/exam/QuestionRenderer";
 import WebcamProctor from "@/components/exam/WebcamProctor";
 import AudioProctor, { canRecordAudio } from "@/components/exam/AudioProctor";
+import { detectExtensions, hasExtraScreen, onScreenChange } from "@/lib/exam-precheck";
 import { browserInstallId, formatDuration, generateFingerprint, generateSessionId, isAnswered } from "@/lib/exam-utils";
 import { fullscreenSupported, isFullscreen, requestFullscreen, exitFullscreen, onFullscreenChange } from "@/lib/fullscreen";
 import { edgeErrorMessage } from "@/lib/edge-error";
@@ -328,10 +329,36 @@ export default function ExamRunner() {
     document.addEventListener("contextmenu", onContext);
     document.addEventListener("keydown", onKey);
     const offFsChange = onFullscreenChange(onFsChange);
+
+    // A monitor plugged in mid-exam. Recorded, not counted against a limit:
+    // a laptop lid or docking station can trigger it innocently.
+    const onScreens = () => {
+      if (submittedRef.current || hasExtraScreen() !== true) return;
+      toast.error("A second monitor was connected. This has been recorded.");
+      autosave({ type: "second_screen", data: {} });
+    };
+    const offScreens = onScreenChange(onScreens);
+    if (hasExtraScreen() === true) onScreens();
+
+    // Helper extensions that start injecting during the exam. Each name is
+    // reported once; see detectExtensions for why this is only a hint.
+    const reportedExtensions = new Set<string>();
+    const scanExtensions = () => {
+      if (submittedRef.current) return;
+      const fresh = detectExtensions().filter((n) => !reportedExtensions.has(n));
+      if (!fresh.length) return;
+      fresh.forEach((n) => reportedExtensions.add(n));
+      autosave({ type: "extension_detected", data: { names: fresh } });
+    };
+    const extTimer = setInterval(scanExtensions, 30_000);
+    const extFirst = setTimeout(scanExtensions, 3_000);
     window.addEventListener("beforeunload", onBeforeUnload);
 
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
+      offScreens();
+      clearInterval(extTimer);
+      clearTimeout(extFirst);
       document.removeEventListener("copy", onCopy);
       document.removeEventListener("cut", onCopy);
       document.removeEventListener("paste", onPaste, true);
@@ -570,6 +597,10 @@ export default function ExamRunner() {
           examId={exam.id}
           studentId={attempt.student_id}
           clipSeconds={exam.audio_clip_seconds ?? 60}
+          onTalking={(seconds) => {
+            if (submittedRef.current) return;
+            autosave({ type: "talking_detected", data: { seconds } });
+          }}
         />
       )}
       {/* Top bar */}

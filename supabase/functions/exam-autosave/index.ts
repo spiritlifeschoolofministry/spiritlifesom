@@ -9,7 +9,7 @@ const corsHeaders = {
  * Events the exam page may report. Anything else is ignored, so a student
  * calling this endpoint by hand cannot fill the record with noise.
  */
-const CLIENT_EVENTS = new Set(["tab_switch", "fullscreen_exit", "paste_blocked", "large_insert", "focus_lost"]);
+const CLIENT_EVENTS = new Set(["tab_switch", "fullscreen_exit", "paste_blocked", "large_insert", "focus_lost", "second_screen", "talking_detected", "extension_detected"]);
 
 /**
  * An answer growing by at least this many characters, at at least this rate,

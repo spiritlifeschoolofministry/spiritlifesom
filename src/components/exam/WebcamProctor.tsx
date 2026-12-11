@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Camera, CameraOff, AlertTriangle } from "lucide-react";
 import { r2Storage } from "@/lib/r2-storage";
+import { jitteredDelayMs } from "@/lib/exam-precheck";
 
 interface Props {
   attemptId: string;
@@ -15,7 +16,7 @@ interface Props {
 }
 
 /**
- * Captures a webcam snapshot every N seconds and uploads to Cloudflare R2.
+ * Captures a webcam snapshot at random times around every N seconds and uploads to Cloudflare R2.
  * Records each upload in the `exam_snapshots` table for admin review.
  */
 export default function WebcamProctor({ attemptId, examId, studentId, intervalSeconds = 30, onCameraLost, onCaptured }: Props) {
@@ -157,10 +158,13 @@ export default function WebcamProctor({ attemptId, examId, studentId, intervalSe
         }
       }, "image/jpeg", 0.7);
     };
-    // First capture after 5s, then every interval
-    const first = setTimeout(capture, 5000);
-    const id = setInterval(capture, Math.max(10, intervalSeconds) * 1000);
-    return () => { clearTimeout(first); clearInterval(id); };
+    // First capture after 5s, then at random times around the interval, so
+    // the shutter cannot be predicted and timed around.
+    let timer = setTimeout(function tick() {
+      void capture();
+      timer = setTimeout(tick, jitteredDelayMs(intervalSeconds));
+    }, 5000);
+    return () => clearTimeout(timer);
   }, [active, attemptId, examId, studentId, intervalSeconds]);
 
   return (

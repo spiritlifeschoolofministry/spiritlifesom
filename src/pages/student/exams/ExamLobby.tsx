@@ -13,6 +13,16 @@ import { entryClosesAt, formatDuration } from "@/lib/exam-utils";
 import { fullscreenSupported, requestFullscreen } from "@/lib/fullscreen";
 import { format } from "date-fns";
 import { toast } from "sonner";
+import DeviceTest from "@/components/exam/DeviceTest";
+import {
+  MIN_DOWN_MBPS,
+  detectBrowser,
+  detectExtensions,
+  hasExtraScreen,
+  measureConnection,
+  onScreenChange,
+  type ConnectionResult,
+} from "@/lib/exam-precheck";
 
 export default function ExamLobby() {
   const { id } = useParams();
@@ -32,6 +42,23 @@ export default function ExamLobby() {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [mic, setMic] = useState<"idle" | "checking" | "granted" | "denied">("idle");
   const [micError, setMicError] = useState<string | null>(null);
+  const [net, setNet] = useState<ConnectionResult | "checking" | null>(null);
+  const [browser] = useState(() => detectBrowser());
+  const [extraScreen, setExtraScreen] = useState<boolean | null>(() => hasExtraScreen());
+  const [extensions, setExtensions] = useState<string[]>([]);
+
+  const runNetTest = useCallback(async () => {
+    setNet("checking");
+    setNet(await measureConnection());
+  }, []);
+
+  useEffect(() => {
+    void runNetTest();
+    // Extensions inject after the page loads, so look again once it settles.
+    const t = setTimeout(() => setExtensions(detectExtensions()), 1500);
+    const off = onScreenChange(() => setExtraScreen(hasExtraScreen()));
+    return () => { clearTimeout(t); off(); };
+  }, [runNetTest]);
 
   useEffect(() => {
     (async () => {
@@ -194,8 +221,10 @@ export default function ExamLobby() {
   const cameraReady = !cameraRequired || camera === "granted";
   const micRequired = !!exam.enable_audio_proctoring;
   const micReady = !micRequired || mic === "granted";
+  // Only Chrome and Edge can see a second monitor; elsewhere this never blocks.
+  const screenReady = extraScreen !== true;
   const canStart =
-    !beforeStart && !afterEnd && !entryClosed && agreed && (!isMobile || exam.allow_mobile) && cameraReady && micReady;
+    !beforeStart && !afterEnd && !entryClosed && agreed && (!isMobile || exam.allow_mobile) && cameraReady && micReady && screenReady;
 
   const startExam = async () => {
     if (!canStart) return;
@@ -219,7 +248,9 @@ export default function ExamLobby() {
           ? "Camera required"
           : !micReady
             ? "Microphone required"
-            : "Start exam";
+            : !screenReady
+              ? "Unplug extra monitor"
+              : "Start exam";
 
   // "Before you start": what this paper's own settings ask of the student and
   // this device, each with a mark — ready, worth knowing, or blocking.
@@ -236,7 +267,7 @@ export default function ExamLobby() {
       mark: camera === "granted" ? "ok" : camera === "denied" ? "bad" : "wait",
       text:
         camera === "granted"
-          ? `Camera ready: snapshots every ${exam.snapshot_interval_seconds ?? 30}s for your lecturer to review`
+          ? `Camera ready: snapshots at random times, about every ${exam.snapshot_interval_seconds ?? 30}s, for your lecturer to review`
           : camera === "checking"
             ? "Checking your camera…"
             : "Camera access is required for this exam",
@@ -264,6 +295,81 @@ export default function ExamLobby() {
       retry: mic === "denied" ? requestMic : undefined,
     });
   }
+  if ((cameraRequired && camera === "granted") || (micRequired && mic === "granted")) {
+    checks.push({
+      key: "device-test",
+      mark: "ok",
+      text: "Test your camera and microphone",
+      detail: (
+        <DeviceTest
+          video={cameraRequired && camera === "granted"}
+          audio={micRequired && mic === "granted"}
+        />
+      ),
+    });
+  }
+  {
+    const n = net === "checking" || net === null ? null : net;
+    const mbps = n?.downMbps ?? n?.estimatedMbps ?? null;
+    checks.push({
+      key: "internet",
+      mark: !n ? "wait" : mbps === null ? "warn" : mbps < MIN_DOWN_MBPS ? "warn" : "ok",
+      text: !n
+        ? "Testing your internet connection…"
+        : mbps === null
+          ? "Could not measure your internet speed"
+          : `Download speed: ${mbps} Mbps${n.latencyMs !== null ? ` · response ${n.latencyMs} ms` : ""}`,
+      detail: !n
+        ? undefined
+        : mbps !== null && mbps < MIN_DOWN_MBPS
+          ? "Your connection is slow. Move closer to your router or switch networks. Answers still save if it drops, but snapshots may fall behind."
+          : "Use a stable connection for the whole exam. If it drops, reopen the app and you continue where you stopped.",
+      retry: n ? runNetTest : undefined,
+    });
+  }
+  checks.push({
+    key: "browser",
+    mark: !browser.supported || browser.outdated ? "warn" : "ok",
+    text: `Browser: ${browser.name}${browser.version ? ` ${browser.version}` : ""}`,
+    detail: !browser.supported
+      ? "This browser is not tested for exams. Use Chrome, Edge, Firefox or Safari."
+      : browser.outdated
+        ? "Your browser is out of date. Update it before you start."
+        : undefined,
+  });
+  if (!isMobile) {
+    checks.push({
+      key: "screens",
+      mark: extraScreen === true ? "bad" : extraScreen === false ? "ok" : "warn",
+      text:
+        extraScreen === true
+          ? "A second monitor is connected"
+          : extraScreen === false
+            ? "Single screen"
+            : "Use a single monitor",
+      detail:
+        extraScreen === true
+          ? "Unplug or disconnect every extra monitor, then press Check again. You cannot start until only one screen is in use."
+          : extraScreen === null
+            ? "Your browser cannot check this, so it is on trust. Unplug any extra monitors."
+            : "Plugging in another monitor during the exam is recorded.",
+      retry: extraScreen === true ? () => setExtraScreen(hasExtraScreen()) : undefined,
+    });
+  }
+  if (extensions.length) {
+    checks.push({
+      key: "extensions",
+      mark: "warn",
+      text: `Browser extensions detected: ${extensions.join(", ")}`,
+      detail: "Turn these off (or use a private window with extensions disabled) before you start. Extensions still active during the exam are reported to your lecturer.",
+    });
+  }
+  checks.push({
+    key: "quiet",
+    mark: "warn",
+    text: "No talking",
+    detail: `Sit in a quiet room on your own. Don't speak, take calls or read questions aloud.${micRequired ? " Sustained talking is flagged to your lecturer." : ""}`,
+  });
   if (exam.enforce_fullscreen && canFullscreen) {
     checks.push({
       key: "fullscreen",
@@ -382,7 +488,7 @@ export default function ExamLobby() {
                   </span>
                   <div className="min-w-0 space-y-0.5">
                     <p className="text-sm text-[#E9E5F2]">{c.text}</p>
-                    {c.detail && <p className="text-xs text-[#CFC9DE]">{c.detail}</p>}
+                    {c.detail && <div className="text-xs text-[#CFC9DE]">{c.detail}</div>}
                     {c.retry && (
                       <button
                         type="button"
