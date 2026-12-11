@@ -110,7 +110,7 @@ describe('defaults', () => {
   it('leaves the model fallback on, matching the migration', () => {
     expect(DEFAULT_RULES.modelFallback).toBe(true);
     expect(
-      readFileSync('supabase/migrations/20260909200000_ai_chat_answer_rules.sql', 'utf8'),
+      readFileSync('supabase/migrations/20260909200000_ai_chat_answer_rules_and_browser_install_id.sql', 'utf8'),
     ).toMatch(/'ai_chat_model_fallback', to_jsonb\(true\)/);
   });
 

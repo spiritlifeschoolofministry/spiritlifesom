@@ -291,6 +291,13 @@ export const ADMIN_PAGES: PortalPage[] = [
     aliases: ['receipt', 'receipts', 'verify', 'proof of payment', 'bank transfer'],
   },
   {
+    path: '/admin/expenses',
+    label: 'Expenses',
+    group: 'Money',
+    what: 'record what each cohort costs and compare it with the fees collected',
+    aliases: ['expense', 'spending', 'costs', 'budget', 'profit', 'balance'],
+  },
+  {
     path: '/admin/announcements',
     label: 'Announcements',
     group: 'Reach',
