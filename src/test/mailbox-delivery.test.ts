@@ -18,8 +18,8 @@ import {
  * because names are user-supplied and a broken template would, at best, send a
  * student an unreadable email about their own password.
  */
-const PASSWORD = 'Kx7mQp2rTnVb4wZa';
-const ADDRESS = 'olaopa.michael@spiritlifesom.org';
+const PASSWORD = 'test-password-not-real';
+const ADDRESS = 'student@example.org';
 
 describe('credentialsEmail', () => {
   it('carries the address and password through unchanged', () => {
