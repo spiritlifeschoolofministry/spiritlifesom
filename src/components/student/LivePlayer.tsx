@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Loader2, Play, Radio, Square } from "lucide-react";
 import { DarkPanel } from "@/components/redesign/student-pages/ui";
-import { LIVE_PAGE_URL, LIVE_STREAM_URL, fetchLiveStatus } from "@/lib/seraphmedia";
+import { LIVE_PAGE_URL, LIVE_STATUS_MS, LIVE_STREAM_URL, fetchLiveStatus } from "@/lib/seraphmedia";
 import { cn } from "@/lib/utils";
 
 type Playback = "stopped" | "loading" | "playing" | "failed";
@@ -18,11 +18,11 @@ const LivePlayer = () => {
   const { data: status } = useQuery({
     queryKey: ["seraphmedia", "live"],
     queryFn: ({ signal }) => fetchLiveStatus(signal),
-    refetchInterval: 30_000,
+    refetchInterval: LIVE_STATUS_MS,
     retry: 1,
   });
 
-  // Seraphmedia's status can run a couple of minutes late, so hearing the
+  // The status can be up to 40 seconds behind, so hearing the
   // stream counts as being live, and the button works whatever the status says.
   const live = playback === "playing" || Boolean(status?.on_air);
   const active = playback === "playing" || playback === "loading";
@@ -49,6 +49,11 @@ const LivePlayer = () => {
     // Set here, not from the "pause" event: load() cancels that event.
     setPlayback("stopped");
     silence();
+  };
+
+  /** Paused by something else: a phone call, headphones pulled out, a media key. */
+  const interrupted = () => {
+    if (playback === "playing") stop();
   };
 
   const fail = () => {
@@ -113,7 +118,7 @@ const LivePlayer = () => {
       >
         Streaming on Seraphmedia <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
       </a>
-      <audio ref={audio} preload="none" onPlaying={() => setPlayback("playing")} onError={fail} onEnded={stop} />
+      <audio ref={audio} preload="none" onPlaying={() => setPlayback("playing")} onPause={interrupted} onError={fail} onEnded={stop} />
     </DarkPanel>
   );
 };

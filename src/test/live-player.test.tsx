@@ -36,12 +36,29 @@ describe("LivePlayer", () => {
     expect(screen.queryByText(/Couldn't connect/)).toBeNull();
   });
 
+  it("goes back to the play button when something else pauses it", async () => {
+    const audio = show(true);
+    fireEvent.click(screen.getByRole("button", { name: "Listen live" }));
+    fireEvent.playing(audio);
+    fireEvent.pause(audio);
+    expect(screen.getByRole("button", { name: "Listen live" })).toBeInTheDocument();
+    expect(await screen.findByText("Sunday service")).toBeInTheDocument();
+  });
+
   it("shows Live as soon as the stream is heard, even if the status is behind", async () => {
     const audio = show(false);
     expect(await screen.findByText("Off air")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Listen live" }));
     fireEvent.playing(audio);
     expect(screen.getByText("Live")).toBeInTheDocument();
+  });
+
+  it("asks for a status no more than 20 seconds old, the same for every viewer", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_798_217_650_000);
+    show(true);
+    await screen.findByText("Sunday service");
+    const url = new URL(vi.mocked(fetch).mock.calls[0][0] as string);
+    expect(url.searchParams.get("t")).toBe(String(Math.floor(1_798_217_650_000 / 20_000)));
   });
 
   it("says when there is nothing to hear", async () => {

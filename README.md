@@ -226,7 +226,7 @@ Students listen to sermons by Prophet Cherub Obadare and Pastor Folakemi Obadare
 
 ## Live (the school's Seraphmedia channel)
 
-**Live** (`/student/live`, its own sidebar section and phone tab) shows the school's [Seraphmedia channel](https://www.seraphmedia.com.ng/u/spiritlifesom/live): a live player (`src/components/student/LivePlayer.tsx`, playing the channel's stream directly), the chat and replays. The Live badge follows Seraphmedia's API, which can be 2 minutes behind; the play button works regardless.
+**Live** (`/student/live`, its own sidebar section and phone tab) shows the school's [Seraphmedia channel](https://www.seraphmedia.com.ng/u/spiritlifesom/live): a live player (`src/components/student/LivePlayer.tsx`, playing the channel's stream directly), the chat and replays. The Live badge follows Seraphmedia's API, refreshed every 20 seconds; the play button works whatever it says.
 
 - **Channel.** `LIVE_CHANNEL` in `src/lib/seraphmedia.ts` holds the slug, `p-30c873a5e5`. No key, dependency, database table or environment variable.
 - **Alerts.** Going on air rings the bell (and push) of every admitted student in an active cohort and posts to the WhatsApp group (switch: Admin › WhatsApp settings › We're live). A ready replay rings the bell only. A broadcast that starts within 5 minutes of another ending is treated as a reconnection and not announced (`20261225160000_live_alert_cooldown.sql`).

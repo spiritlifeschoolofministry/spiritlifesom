@@ -95,9 +95,20 @@ export interface LiveStatus {
   title: string | null;
 }
 
-/** Whether the school is on air. Cached by Seraphmedia, so up to 2 minutes behind. */
+/** How often the on-air status is refreshed. */
+export const LIVE_STATUS_MS = 20_000;
+
+/**
+ * Whether the school is on air.
+ *
+ * Seraphmedia lets this answer be reused for minutes, which showed "Off air"
+ * well into a broadcast. The `t` value changes every 20 seconds and is the same
+ * for every viewer, so the page gets a fresh answer while they all still share
+ * one cached copy.
+ */
 export const fetchLiveStatus = async (signal?: AbortSignal): Promise<LiveStatus> => {
-  const res = await fetch(`${SERAPHMEDIA_URL}/api/v1/live/${LIVE_CHANNEL}`, { signal });
+  const t = Math.floor(Date.now() / LIVE_STATUS_MS);
+  const res = await fetch(`${SERAPHMEDIA_URL}/api/v1/live/${LIVE_CHANNEL}?t=${t}`, { signal });
   if (!res.ok) throw new Error(`Seraphmedia answered ${res.status}`);
   return ((await res.json()) as { data: LiveStatus }).data;
 };
