@@ -88,30 +88,8 @@ export const fetchSermons = async (signal?: AbortSignal): Promise<Sermon[]> => {
 export const LIVE_CHANNEL = "p-30c873a5e5";
 export const LIVE_PAGE_URL = `${SERAPHMEDIA_URL}/u/spiritlifesom/live`;
 
-export const LIVE_STREAM_URL = `https://live.seraphmedia.com.ng/${LIVE_CHANNEL}`;
-
-export interface LiveStatus {
-  on_air: boolean;
-  title: string | null;
-}
-
-/** How often the on-air status is refreshed. */
-export const LIVE_STATUS_MS = 20_000;
-
-/**
- * Whether the school is on air.
- *
- * Seraphmedia lets this answer be reused for minutes, which showed "Off air"
- * well into a broadcast. The `t` value changes every 20 seconds and is the same
- * for every viewer, so the page gets a fresh answer while they all still share
- * one cached copy.
- */
-export const fetchLiveStatus = async (signal?: AbortSignal): Promise<LiveStatus> => {
-  const t = Math.floor(Date.now() / LIVE_STATUS_MS);
-  const res = await fetch(`${SERAPHMEDIA_URL}/api/v1/live/${LIVE_CHANNEL}?t=${t}`, { signal });
-  if (!res.ok) throw new Error(`Seraphmedia answered ${res.status}`);
-  return ((await res.json()) as { data: LiveStatus }).data;
-};
+export const liveEmbedUrl = (dark: boolean) =>
+  `${SERAPHMEDIA_URL}/embed/live/${LIVE_CHANNEL}${dark ? "" : "?theme=light"}`;
 
 export interface LiveReplay {
   id: string;

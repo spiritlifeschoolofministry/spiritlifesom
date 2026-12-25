@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { ExternalLink } from "lucide-react";
 import { Panel, ScreenHeader, SectionTitle } from "@/components/redesign/student-pages/ui";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import LiveChat from "@/components/student/LiveChat";
-import LivePlayer from "@/components/student/LivePlayer";
 import PushPrompt from "@/components/student/PushPrompt";
 import { fetchAllReplays } from "@/lib/live-replays";
+import { LIVE_PAGE_URL, liveEmbedUrl } from "@/lib/seraphmedia";
 
 const MINUTE = 60 * 1000;
 const STEP = 10;
@@ -20,7 +21,8 @@ const formatDate = (date: string | null) =>
 
 /** The school's Seraphmedia channel: live player, shared chat and replays. */
 const StudentLive = () => {
-
+  // Read once: changing an iframe's address would cut off whoever is listening.
+  const [dark] = useState(() => document.documentElement.classList.contains("dark"));
   const [shown, setShown] = useState(STEP);
 
   const { data: replays = [], isPending, isError, isFetching, refetch } = useQuery({
@@ -37,7 +39,24 @@ const StudentLive = () => {
 
       <PushPrompt />
 
-      <LivePlayer />
+      <section aria-label="Live player">
+        {/* Seraphmedia suggests 170, which cuts off the bottom of the player. */}
+        <iframe
+          src={liveEmbedUrl(dark)}
+          title="Live player: Spirit Life School of Ministry"
+          height={200}
+          allow="autoplay; encrypted-media"
+          className="w-full rounded-xl border-0"
+        />
+        <a
+          href={LIVE_PAGE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-1 inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+        >
+          Open on Seraphmedia <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+        </a>
+      </section>
 
       <LiveChat />
 

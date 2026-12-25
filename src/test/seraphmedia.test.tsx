@@ -100,7 +100,7 @@ describe("Live page", () => {
     const replay = { id: "r1", title: "Friday class", started_at: "2026-12-25T15:00:00Z", duration: "0:48:05", audio_url: "https://media.seraphmedia.com.ng/x.mp3" };
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [replay] }))));
     renderLive();
-    expect(screen.getByRole("button", { name: "Listen live" })).toBeInTheDocument();
+    expect(screen.getByTitle(/^Live player/)).toHaveAttribute("src", expect.stringContaining("/embed/live/p-30c873a5e5"));
     expect(screen.getByRole("heading", { name: "Live chat" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Replay: Friday class")).toHaveAttribute("src", replay.audio_url);
   });
