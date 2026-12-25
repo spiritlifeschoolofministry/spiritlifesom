@@ -101,7 +101,7 @@ describe("Live page", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [replay] }))));
     renderLive();
     expect(screen.getByTitle(/^Live player/)).toHaveAttribute("src", expect.stringContaining("/embed/live/p-30c873a5e5"));
-    expect(screen.getByTitle(/^Live chat/)).toHaveAttribute("src", expect.stringContaining("/embed/chat/p-30c873a5e5"));
+    expect(screen.getByRole("heading", { name: "Live chat" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Replay: Friday class")).toHaveAttribute("src", replay.audio_url);
   });
 

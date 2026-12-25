@@ -233,3 +233,9 @@ enabled = true
 # caller: it copies the school's own replays and nothing else.
 verify_jwt = false
 entrypoint = "./functions/live-replays-sync/index.ts"
+
+[functions.live-chat-send]
+enabled = true
+# Posts to a public chat in the caller's name, so it needs a real session.
+verify_jwt = true
+entrypoint = "./functions/live-chat-send/index.ts"

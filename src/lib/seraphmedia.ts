@@ -88,8 +88,8 @@ export const fetchSermons = async (signal?: AbortSignal): Promise<Sermon[]> => {
 export const LIVE_CHANNEL = "p-30c873a5e5";
 export const LIVE_PAGE_URL = `${SERAPHMEDIA_URL}/u/spiritlifesom/live`;
 
-export const liveEmbedUrl = (kind: "live" | "chat", dark: boolean) =>
-  `${SERAPHMEDIA_URL}/embed/${kind}/${LIVE_CHANNEL}${dark ? "" : "?theme=light"}`;
+export const liveEmbedUrl = (dark: boolean) =>
+  `${SERAPHMEDIA_URL}/embed/live/${LIVE_CHANNEL}${dark ? "" : "?theme=light"}`;
 
 export interface LiveReplay {
   id: string;
@@ -104,4 +104,26 @@ export const fetchReplays = async (signal?: AbortSignal): Promise<LiveReplay[]> 
   const res = await fetch(`${SERAPHMEDIA_URL}/api/v1/live/${LIVE_CHANNEL}/replays`, { signal });
   if (!res.ok) throw new Error(`Seraphmedia answered ${res.status}`);
   return ((await res.json()) as { data: LiveReplay[] }).data.filter((r) => r.audio_url);
+};
+
+export interface ChatMessage {
+  id: string;
+  author: string;
+  is_host: boolean;
+  at: string;
+  body: string;
+}
+
+export interface LiveChatFeed {
+  pinned: string | null;
+  messages: ChatMessage[];
+}
+
+/** The last 50 messages, oldest first. Seraphmedia refreshes it every 5 seconds. */
+export const fetchChat = async (signal?: AbortSignal): Promise<LiveChatFeed> => {
+  const res = await fetch(`${SERAPHMEDIA_URL}/api/v1/live/${LIVE_CHANNEL}/chat`, { signal });
+  if (!res.ok) throw new Error(`Seraphmedia answered ${res.status}`);
+  const { pinned, data } = (await res.json()) as { pinned: string | null; data: ChatMessage[] };
+  const messages = data.map((m) => ({ ...m, id: String(m.id) }));
+  return { pinned, messages: messages.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)) };
 };

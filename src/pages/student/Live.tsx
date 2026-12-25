@@ -4,6 +4,7 @@ import { ExternalLink } from "lucide-react";
 import { Panel, ScreenHeader, SectionTitle } from "@/components/redesign/student-pages/ui";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import LiveChat from "@/components/student/LiveChat";
 import PushPrompt from "@/components/student/PushPrompt";
 import { fetchAllReplays } from "@/lib/live-replays";
 import { LIVE_PAGE_URL, liveEmbedUrl } from "@/lib/seraphmedia";
@@ -18,7 +19,7 @@ const formatDate = (date: string | null) =>
       })
     : null;
 
-/** The school's Seraphmedia channel: live player, read-only chat and replays. */
+/** The school's Seraphmedia channel: live player, shared chat and replays. */
 const StudentLive = () => {
   // Read once: changing an iframe's address would cut off whoever is listening.
   const [dark] = useState(() => document.documentElement.classList.contains("dark"));
@@ -41,7 +42,7 @@ const StudentLive = () => {
 
       <section aria-label="Live player">
         <iframe
-          src={liveEmbedUrl("live", dark)}
+          src={liveEmbedUrl(dark)}
           title="Live player: Spirit Life School of Ministry"
           height={170}
           allow="autoplay; encrypted-media"
@@ -53,9 +54,11 @@ const StudentLive = () => {
           rel="noopener noreferrer"
           className="mt-1 inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
         >
-          Listen and join the chat on Seraphmedia <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          Open on Seraphmedia <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
         </a>
       </section>
+
+      <LiveChat />
 
       <section aria-labelledby="live-replays" className="space-y-2.5">
         <SectionTitle id="live-replays">Replays</SectionTitle>
@@ -90,17 +93,6 @@ const StudentLive = () => {
             Show more
           </Button>
         )}
-      </section>
-
-      <section aria-labelledby="live-chat" className="space-y-2.5">
-        <SectionTitle id="live-chat">Live chat</SectionTitle>
-        <iframe
-          src={liveEmbedUrl("chat", dark)}
-          title="Live chat: Spirit Life School of Ministry"
-          height={440}
-          loading="lazy"
-          className="w-full rounded-xl border-0"
-        />
       </section>
     </div>
   );
