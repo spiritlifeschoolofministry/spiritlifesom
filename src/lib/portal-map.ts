@@ -333,6 +333,13 @@ export const ADMIN_PAGES: PortalPage[] = [
     aliases: ['email', 'emails', 'sent', 'resend'],
   },
   {
+    path: '/admin/live',
+    label: 'Go Live',
+    group: 'Reach',
+    what: 'name, start, mute and stop a live audio broadcast to students and Seraphmedia',
+    aliases: ['go live', 'start broadcast', 'stop broadcast', 'live studio', 'microphone', 'stream'],
+  },
+  {
     path: '/admin/replays',
     label: 'Live Replays',
     group: 'Reach',

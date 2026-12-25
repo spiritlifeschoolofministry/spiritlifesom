@@ -80,6 +80,7 @@ import {
   AdminWhatsAppSettings,
   AdminMailboxes,
   AdminWhatsAppLog,
+  AdminGoLive,
   AdminReplays,
   StudentStudy,
   StudentFeedback,
@@ -213,6 +214,7 @@ const App = () => {
             <Route path="/admin/analytics" element={<ProtectedRoute requiredRole="admin"><AdminAnalytics /></ProtectedRoute>} />
             <Route path="/admin/audit" element={<ProtectedRoute requiredRole="superadmin"><AdminAuditLog /></ProtectedRoute>} />
             <Route path="/admin/email-history" element={<ProtectedRoute requiredRole="superadmin"><AdminEmailHistory /></ProtectedRoute>} />
+            <Route path="/admin/live" element={<ProtectedRoute requiredRole="superadmin"><AdminGoLive /></ProtectedRoute>} />
             <Route path="/admin/replays" element={<ProtectedRoute requiredRole="superadmin"><AdminReplays /></ProtectedRoute>} />
             <Route path="/admin/settings" element={<ProtectedRoute requiredRole="superadmin"><AdminSettings /></ProtectedRoute>} />
             <Route path="/admin/storage" element={<ProtectedRoute requiredRole="superadmin"><AdminStorage /></ProtectedRoute>} />

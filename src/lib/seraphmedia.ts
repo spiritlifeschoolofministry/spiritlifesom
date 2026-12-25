@@ -91,6 +91,9 @@ export const LIVE_PAGE_URL = `${SERAPHMEDIA_URL}/u/spiritlifesom/live`;
 export const liveEmbedUrl = (dark: boolean) =>
   `${SERAPHMEDIA_URL}/embed/live/${LIVE_CHANNEL}${dark ? "" : "?theme=light"}`;
 
+/** Never announced or copied. The same rule as in supabase/functions/_shared/seraphmedia.ts. */
+export const isTestTitle = (title: string): boolean => /^\s*test(ing)?(\s*\d+)?\s*$/i.test(title);
+
 export interface LiveStatus {
   on_air: boolean;
   /** When this broadcast began, in ms; null when off air. */
@@ -123,7 +126,7 @@ export interface LiveReplay {
   audio_url: string | null;
 }
 
-/** Newest first. Seraphmedia deletes each replay 14 days after the broadcast. */
+/** Newest first. Seraphmedia deletes each replay 3 days after the broadcast. */
 export const fetchReplays = async (signal?: AbortSignal): Promise<LiveReplay[]> => {
   const res = await fetch(`${SERAPHMEDIA_URL}/api/v1/live/${LIVE_CHANNEL}/replays`, { signal });
   if (!res.ok) throw new Error(`Seraphmedia answered ${res.status}`);

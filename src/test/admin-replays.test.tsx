@@ -3,9 +3,12 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const rpc = vi.hoisted(() => vi.fn());
+const invoke = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast }));
 vi.mock("@/integrations/supabase/client", () => {
   const query = { select: () => query, order: () => query, limit: async () => ({ data: [], error: null }) };
-  return { supabase: { rpc, from: () => query } };
+  return { supabase: { rpc, functions: { invoke }, from: () => query } };
 });
 import AdminReplays from "@/pages/admin/Replays";
 
@@ -14,6 +17,8 @@ const replay = { id: "replay-0001", title: "Friday class", started_at: "2026-12-
 describe("Admin live replays", () => {
   beforeEach(() => {
     rpc.mockReset();
+    invoke.mockReset().mockResolvedValue({ data: { ok: true }, error: null });
+    Object.values(toast).forEach((t) => t.mockReset());
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [replay] }))));
     render(<QueryClientProvider client={new QueryClient()}><AdminReplays /></QueryClientProvider>);
   });
@@ -30,6 +35,18 @@ describe("Admin live replays", () => {
     expect(rpc).toHaveBeenCalledWith("live_replay_delete", {
       p_broadcast_id: "replay-0001", p_title: "Friday class", p_started_at: replay.started_at,
     });
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledWith("live-control", { body: { action: "delete_replay", broadcast_id: "replay-0001" } });
+  });
+
+  it("says so when Seraphmedia keeps its copy", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    rpc.mockResolvedValue({ error: null });
+    invoke.mockResolvedValue({ data: { error: "no" }, error: null });
+    await openDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Delete replay" }));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(expect.stringMatching(/not from Seraphmedia/)));
+    expect(screen.queryByText("Friday class")).toBeNull();
   });
 
   it("renames a replay", async () => {
@@ -51,6 +68,7 @@ describe("Admin live replays", () => {
     await openDialog();
     fireEvent.click(screen.getByRole("button", { name: "Delete replay" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Delete replay" })).toBeEnabled());
+    expect(invoke).not.toHaveBeenCalled();
     expect(screen.getAllByText("Friday class").length).toBeGreaterThan(0);
   });
 });

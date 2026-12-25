@@ -40,7 +40,7 @@ const StudentLive = () => {
       <PushPrompt />
 
       <section aria-label="Live player">
-        {/* Seraphmedia suggests 170, which cuts off the bottom of the player. */}
+        {/* The height Seraphmedia suggests. */}
         <iframe
           src={liveEmbedUrl(dark)}
           title="Live player: Spirit Life School of Ministry"

@@ -127,6 +127,7 @@ export const AdminStorage = lazyPage(() => import("@/pages/admin/StorageManageme
 export const AdminAiSettings = lazyPage(() => import("@/pages/admin/AiSettings"));
 export const AdminWhatsAppSettings = lazyPage(() => import("@/pages/admin/WhatsAppSettings"));
 export const AdminWhatsAppLog = lazyPage(() => import("@/pages/admin/WhatsAppLog"));
+export const AdminGoLive = lazyPage(() => import("@/pages/admin/GoLive"));
 export const AdminReplays = lazyPage(() => import("@/pages/admin/Replays"));
 export const AdminMailboxes = lazyPage(() => import("@/pages/admin/Mailboxes"));
 export const StudentFeedback = lazyPage(() => import("@/pages/student/Feedback"));
@@ -205,6 +206,7 @@ const PAGE_BY_PATH: Record<string, LazyPage> = {
   "/admin/settings": AdminSettings,
   "/admin/audit": AdminAuditLog,
   "/admin/email-history": AdminEmailHistory,
+  "/admin/live": AdminGoLive,
   "/admin/replays": AdminReplays,
 };
 

@@ -234,6 +234,13 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/live-replays-sync/index.ts"
 
+[functions.live-control]
+enabled = true
+# Puts someone's voice on the school's channel, so it needs a real session; the
+# function then checks for an admin.
+verify_jwt = true
+entrypoint = "./functions/live-control/index.ts"
+
 [functions.live-chat-send]
 enabled = true
 # Posts to a public chat in the caller's name, so it needs a real session.

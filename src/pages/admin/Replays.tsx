@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { deleteSeraphmediaReplay } from "@/lib/live-control";
 import { deleteReplay, fetchAllReplays, renameReplay } from "@/lib/live-replays";
 import type { LiveReplay } from "@/lib/seraphmedia";
 
@@ -42,8 +43,15 @@ const AdminReplays = () => {
     try {
       await deleteReplay(target);
       client.setQueryData<LiveReplay[]>(KEY, (list) => list?.filter((r) => r.id !== target.id));
-      toast.success("Replay deleted");
       setTarget(null);
+      // Already gone for students, so a refusal here is a note, not a failure.
+      try {
+        await deleteSeraphmediaReplay(target.id);
+        toast.success("Replay deleted from the portal and Seraphmedia");
+      } catch (error) {
+        console.error("Delete replay on Seraphmedia error:", error);
+        toast.warning("Deleted from the portal, but not from Seraphmedia. Delete it there too, or it goes by itself 3 days after the broadcast.");
+      }
     } catch (error) {
       console.error("Delete replay error:", error);
       toast.error("Could not delete the replay. Try again.");
@@ -154,8 +162,8 @@ const AdminReplays = () => {
         description={
           <>
             <p className="font-semibold text-foreground">{target?.title}</p>
-            <p>Students will no longer see it, and the school's copy is deleted for good. You can't undo this.</p>
-            <p>A copy may stay on Seraphmedia for up to 14 days after the broadcast. Delete it there too if it must go now.</p>
+            <p>It is deleted for good from the portal and from Seraphmedia, with that broadcast's chat. You can't undo this.</p>
+            <p>Someone with a direct link to the file may still hear it for up to 6 hours.</p>
           </>
         }
         confirmLabel="Delete replay"

@@ -5,7 +5,7 @@ import { copyReplay, type CopyState } from "../_shared/replay-copy.ts";
 
 /**
  * Keeps the school's replays: finds any the webhook missed, and copies each to
- * R2 before Seraphmedia deletes it at 14 days. Removes the copy of any that has
+ * R2 before Seraphmedia deletes it at 3 days. Removes the copy of any that has
  * been hidden: a test, or one an admin deleted.
  *
  * Called by pg_cron every 30 minutes and by seraphmedia-webhook when a replay
