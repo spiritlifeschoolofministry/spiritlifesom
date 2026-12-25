@@ -63,8 +63,6 @@ Deno.serve(async (req) => {
 
   const data = msg.data ?? {};
   if (!isBroadcastId(data.broadcast_id)) return json({ error: "No broadcast_id" }, 400);
-  if (isTestTitle(data.title)) return json({ ok: true, ignored: "test broadcast" });
-
   const id = data.broadcast_id;
   const row: Record<string, unknown> = { broadcast_id: id };
   for (const field of ["title", "started_at", "ended_at", "duration"]) {
@@ -73,6 +71,24 @@ Deno.serve(async (req) => {
   if (isMediaUrl(data.audio_url)) row.source_audio_url = data.audio_url;
 
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+  if (isTestTitle(data.title)) {
+    // Remembered as hidden: its replay arrives under a title that no longer says "Test".
+    // A broadcast already saved is left alone, so renaming a real one cannot hide it.
+    const { error } = await admin.from("live_broadcasts").upsert(
+      { broadcast_id: id, title: data.title, started_at: data.started_at ?? null, hidden_at: new Date().toISOString() },
+      { onConflict: "broadcast_id", ignoreDuplicates: true },
+    );
+    if (error) console.error("could not save the test broadcast:", error.message);
+    return json({ ok: !error, ignored: "test broadcast" }, error ? 500 : 200);
+  }
+
+  if (msg.event === "replay.ready") {
+    // A replay's title is made up from the channel and date. Keep the stream's own name.
+    const { data: known } = await admin.from("live_broadcasts").select("title").eq("broadcast_id", id).maybeSingle();
+    if (known?.title) delete row.title;
+  }
+
   const { error } = await admin.from("live_broadcasts").upsert(row, { onConflict: "broadcast_id" });
   if (error) {
     console.error("could not save the broadcast:", error.message);

@@ -5,7 +5,8 @@ import { copyReplay, type CopyState } from "../_shared/replay-copy.ts";
 
 /**
  * Keeps the school's replays: finds any the webhook missed, and copies each to
- * R2 before Seraphmedia deletes it at 14 days.
+ * R2 before Seraphmedia deletes it at 14 days. Removes the copy of any that has
+ * been hidden: a test, or one an admin deleted.
  *
  * Called by pg_cron every 30 minutes and by seraphmedia-webhook when a replay
  * is ready. The caller is not authenticated and chooses nothing: what is
@@ -51,19 +52,20 @@ async function findReplays(admin: Admin) {
 
     // The webhook may already have this one. Match on the start time too, in
     // case the feed's id is not the webhook's broadcast_id.
-    let query = admin.from("live_broadcasts").select("broadcast_id, source_audio_url");
+    let query = admin.from("live_broadcasts").select("broadcast_id, title, source_audio_url, hidden_at");
     // Sent as written: a JS Date would drop the microseconds and never match.
     query = /^[\d:.TZ+-]+$/.test(r.started_at ?? "")
       ? query.or(`broadcast_id.eq.${r.id},started_at.eq."${r.started_at}"`)
       : query.eq("broadcast_id", r.id);
     const { data: known, error } = await query.limit(1).maybeSingle();
     if (error) throw new Error(error.message);
-    if (known?.source_audio_url) continue;
+    if (known?.source_audio_url || known?.hidden_at) continue;
 
     const id = known?.broadcast_id ?? r.id;
     const { error: saveError } = await admin.from("live_broadcasts").upsert({
       broadcast_id: id,
-      title: r.title,
+      // The stream's own name, when we have it, not the one made up for the replay.
+      title: known?.title || r.title,
       started_at: r.started_at,
       ended_at: r.ended_at,
       duration: r.duration,
@@ -76,7 +78,7 @@ async function findReplays(admin: Admin) {
   }
 }
 
-async function copyReplays(admin: Admin, deadline: number) {
+function r2() {
   const env = (name: string) => {
     const value = Deno.env.get(name);
     if (!value) throw new Error(`R2 is not configured: missing ${name}`);
@@ -89,11 +91,46 @@ async function copyReplays(admin: Admin, deadline: number) {
     region: "auto",
   });
   const bucketUrl = `https://${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com/${env("R2_BUCKET_NAME")}`;
+  return { client, bucketUrl };
+}
+
+async function removeHidden(admin: Admin) {
+  const { data: hidden, error } = await admin
+    .from("live_broadcasts")
+    .select("broadcast_id, storage_path")
+    .not("hidden_at", "is", null)
+    .not("storage_path", "is", null);
+  if (error) throw new Error(error.message);
+  if (!hidden?.length) return;
+
+  const { client, bucketUrl } = r2();
+  for (const { broadcast_id: id, storage_path: path } of hidden) {
+    // Only ever this broadcast's own file, whatever the row says.
+    if (path !== replayKey(id)) {
+      console.error(`not deleting the file of ${id}: unexpected path`);
+      continue;
+    }
+    const res = await client.fetch(`${bucketUrl}/${path}`, { method: "DELETE" });
+    await res.body?.cancel();
+    if (!res.ok && res.status !== 404) {
+      // The path is kept, so the next run tries again.
+      console.error(`deleting replay ${id} answered ${res.status}`);
+      continue;
+    }
+    const { error: e } = await admin.from("live_broadcasts")
+      .update({ storage_path: null, size_bytes: null }).eq("broadcast_id", id);
+    if (e) throw new Error(e.message);
+  }
+}
+
+async function copyReplays(admin: Admin, deadline: number) {
+  const { client, bucketUrl } = r2();
 
   const { data: waiting, error } = await admin
     .from("live_broadcasts")
     .select("broadcast_id")
     .is("storage_path", null)
+    .is("hidden_at", null)
     .not("source_audio_url", "is", null)
     .lt("copy_attempts", MAX_ATTEMPTS)
     // Oldest first: it is the next to be deleted.
@@ -109,6 +146,7 @@ async function copyReplays(admin: Admin, deadline: number) {
       .update({ copy_locked_until: new Date(now.getTime() + LOCK_MS).toISOString() })
       .eq("broadcast_id", id)
       .is("storage_path", null)
+      .is("hidden_at", null)
       .or(`copy_locked_until.is.null,copy_locked_until.lt."${now.toISOString()}"`)
       .select("source_audio_url, copy_state, copy_attempts")
       .maybeSingle();
@@ -150,6 +188,7 @@ Deno.serve((req) => {
 
   // Answer at once: cron and the webhook do not wait for a copy.
   EdgeRuntime.waitUntil((async () => {
+    await removeHidden(admin).catch((e) => console.error("removing hidden replays failed:", e));
     // Separate, so Seraphmedia's API being down does not stop a copy.
     await findReplays(admin).catch((e) => console.error("finding replays failed:", e));
     await copyReplays(admin, deadline).catch((e) => console.error("copying replays failed:", e));

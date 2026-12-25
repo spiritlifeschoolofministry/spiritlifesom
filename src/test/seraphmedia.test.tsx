@@ -122,4 +122,18 @@ describe("mergeReplays", () => {
     );
     expect(merged.map((r) => [r.id, r.audio_url])).toEqual([["c", "theirs"], ["b", "ours"], ["a", "ours"]]);
   });
+
+  it("uses our name for a replay not copied yet", () => {
+    const merged = mergeReplays([], [replay("c", "2026-12-22T10:00:00Z", "theirs")], [], [{ id: "c", started_at: null, title: "Faith, part 1" }]);
+    expect(merged[0].title).toBe("Faith, part 1");
+  });
+
+  it("leaves out tests and deleted replays that Seraphmedia still lists", () => {
+    const merged = mergeReplays(
+      [],
+      [replay("a", "2026-12-20T10:00:00Z", "theirs"), replay("x", "2026-12-21T10:00:00Z", "theirs"), replay("c", "2026-12-22T10:00:00Z", "theirs")],
+      [{ id: "a", started_at: null }, { id: "b", started_at: "2026-12-21T10:00:00+00:00" }],
+    );
+    expect(merged.map((r) => r.id)).toEqual(["c"]);
+  });
 });

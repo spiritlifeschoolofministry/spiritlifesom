@@ -333,6 +333,13 @@ export const ADMIN_PAGES: PortalPage[] = [
     aliases: ['email', 'emails', 'sent', 'resend'],
   },
   {
+    path: '/admin/replays',
+    label: 'Live Replays',
+    group: 'Reach',
+    what: 'listen to replays of live broadcasts, rename them, and delete the ones students should not see',
+    aliases: ['replay', 'replays', 'live', 'recording', 'delete replay', 'rename replay'],
+  },
+  {
     path: '/admin/analytics',
     label: 'Analytics',
     group: 'Insights',

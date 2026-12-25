@@ -2068,6 +2068,8 @@ export type Database = {
           created_at: string
           duration: string | null
           ended_at: string | null
+          custom_title: string | null
+          hidden_at: string | null
           live_notified_at: string | null
           replay_notified_at: string | null
           size_bytes: number | null
@@ -2086,6 +2088,8 @@ export type Database = {
           created_at?: string
           duration?: string | null
           ended_at?: string | null
+          custom_title?: string | null
+          hidden_at?: string | null
           live_notified_at?: string | null
           replay_notified_at?: string | null
           size_bytes?: number | null
@@ -2104,6 +2108,8 @@ export type Database = {
           created_at?: string
           duration?: string | null
           ended_at?: string | null
+          custom_title?: string | null
+          hidden_at?: string | null
           live_notified_at?: string | null
           replay_notified_at?: string | null
           size_bytes?: number | null
@@ -4625,6 +4631,14 @@ export type Database = {
       }
     }
     Functions: {
+      live_replay_delete: {
+        Args: { p_broadcast_id: string; p_started_at?: string; p_title?: string }
+        Returns: undefined
+      }
+      live_replay_rename: {
+        Args: { p_broadcast_id: string; p_name: string; p_started_at?: string }
+        Returns: undefined
+      }
       activity_daily: {
         Args: { p_cohort_id?: string; p_days?: number }
         Returns: {

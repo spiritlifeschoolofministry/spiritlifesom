@@ -51,6 +51,7 @@ import {
   ScrollText,
   GraduationCap,
   AtSign,
+  Radio,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -130,6 +131,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Announcements", icon: Bell, path: "/admin/announcements" },
       { label: "Email History", icon: Mail, path: "/admin/email-history" },
+      { label: "Live Replays", shortLabel: "Replays", icon: Radio, path: "/admin/replays" },
     ],
   },
   {
@@ -177,6 +179,7 @@ const ADMIN_ONLY_PATHS = new Set([
   "/admin/ai",
   "/admin/audit",
   "/admin/email-history",
+  "/admin/replays",
   "/admin/mailboxes",
 ]);
 
