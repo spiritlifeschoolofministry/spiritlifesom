@@ -34,17 +34,19 @@ Deno.serve(async (req) => {
     );
   }
   const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
-  const { kind = "announcement", announcement_id, exam_id, event_id } = body as {
+  const { kind = "announcement", announcement_id, exam_id, event_id, broadcast_id } = body as {
     kind?:
       | "announcement"
       | "exam_published"
       | "exam_starting_soon"
       | "materials_added"
       | "assignments_added"
-      | "event_reminder";
+      | "event_reminder"
+      | "live_started";
     announcement_id?: string;
     exam_id?: string;
     event_id?: string;
+    broadcast_id?: string;
   };
 
   const serviceKey =
@@ -59,7 +61,7 @@ Deno.serve(async (req) => {
     .from("whatsapp_settings")
     .select(
       "enabled, mirror_announcements, alert_exam_published, alert_exam_starting_soon, " +
-        "alert_material_uploaded, alert_assignment_published, alert_event_reminder, " +
+        "alert_material_uploaded, alert_assignment_published, alert_event_reminder, alert_live_started, " +
         "official_group_jid, exam_reminder_minutes",
     )
     .eq("id", true)
@@ -72,6 +74,7 @@ Deno.serve(async (req) => {
     materials_added: "alert_material_uploaded",
     assignments_added: "alert_assignment_published",
     event_reminder: "alert_event_reminder",
+    live_started: "alert_live_started",
   };
   const switchName = SWITCH[kind];
 
@@ -216,6 +219,39 @@ Deno.serve(async (req) => {
         .from("school_events")
         .update({ whatsapp_reminded_at: new Date().toISOString() })
         .eq("id", event.id);
+    };
+  } else if (kind === "live_started") {
+    if (!broadcast_id) {
+      return new Response(JSON.stringify({ error: "broadcast_id is required" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const { data: live } = await admin
+      .from("live_broadcasts")
+      .select("broadcast_id, title, ended_at, live_notified_at, whatsapp_sent_at")
+      .eq("broadcast_id", broadcast_id)
+      .maybeSingle();
+
+    // Only a broadcast the bell has just announced. "We're live" about one that
+    // has ended, or began long ago, would send people to an empty page.
+    const announced = live?.live_notified_at ? new Date(live.live_notified_at as string).getTime() : 0;
+    if (!live || live.ended_at || live.whatsapp_sent_at || Date.now() - announced > 30 * 60 * 1000) {
+      return new Response(JSON.stringify({ sent: 0, reason: "nothing to post" }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const lines = ["*We're live now*"];
+    if (live.title) lines.push("", String(live.title).trim());
+    lines.push("", appUrl ? `${appUrl}/student/live` : "https://www.seraphmedia.com.ng/u/spiritlifesom/live");
+    text = lines.join("\n");
+    idempotencyKey = `live_started-${live.broadcast_id}`;
+    markSent = async () => {
+      await admin
+        .from("live_broadcasts")
+        .update({ whatsapp_sent_at: new Date().toISOString() })
+        .eq("broadcast_id", live.broadcast_id);
     };
   } else if (kind === "assignments_added") {
     // Batched for the same reason as materials: assignments are set several at

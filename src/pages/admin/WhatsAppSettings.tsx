@@ -43,6 +43,7 @@ type Settings = {
   notify_certificate_issued: boolean;
   notify_number_fix: boolean;
   alert_event_reminder: boolean;
+  alert_live_started: boolean;
   alert_assignment_published: boolean;
   alert_exam_missed: boolean;
   alert_certificate_revoked: boolean;
@@ -86,6 +87,7 @@ const GROUP_ALERTS: { key: keyof Settings; label: string; help: string }[] = [
   { key: 'alert_material_uploaded', label: 'New course material', help: 'A batch upload is announced once, not once per file.' },
   { key: 'alert_assignment_published', label: 'New assignment', help: 'Announced with its due date. Batched like materials.' },
   { key: 'alert_event_reminder', label: 'Event reminder', help: 'The evening before, so there is still an evening left to plan around it.' },
+  { key: 'alert_live_started', label: 'We\'re live', help: 'When the school goes on air on Seraphmedia. Broadcasts titled "Test" are never announced.' },
 ];
 
 const STUDENT_ALERTS: { key: keyof Settings; label: string; help: string }[] = [

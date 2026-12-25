@@ -1,0 +1,107 @@
+/**
+ * Sermons from Seraphmedia's free public API (no key, CORS open).
+ * Docs: https://www.seraphmedia.com.ng/developers
+ *
+ * The API matches `q` as one phrase and has no artist filter, so this loads
+ * every message whose title or artist contains "Obadare" (about nine requests)
+ * and filters by preacher and search words here. Callers should cache the
+ * result: uncached requests are limited to about 60 a minute per visitor.
+ */
+export const SERAPHMEDIA_URL = "https://www.seraphmedia.com.ng";
+
+const PAGE_SIZE = 50;
+/** A stop for a bad `total`, far above the real count (405 in Dec 2026). */
+const MAX_PAGES = 30;
+
+export const PREACHERS = [
+  { id: "cherub", name: "Prophet Cherub Obadare" },
+  { id: "folakemi", name: "Pastor Folakemi Obadare" },
+] as const;
+
+export type PreacherId = (typeof PREACHERS)[number]["id"];
+
+export interface SeraphTrack {
+  slug: string;
+  title: string;
+  artist: string | null;
+  duration: string | null;
+  image_url: string | null;
+  published_at: string | null;
+}
+
+export interface Sermon extends SeraphTrack {
+  preacher: PreacherId;
+}
+
+const plain = (text: string) =>
+  text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Spellings vary ("PROPHET CHERUB OBADARE", "... Obadare Felix"), so match the start. */
+export const preacherOf = (artist: string | null): PreacherId | null => {
+  const name = plain(artist ?? "");
+  return PREACHERS.find((p) => name.startsWith(plain(p.name)))?.id ?? null;
+};
+
+/** Keep the two preachers' messages, once each, in the API's newest-first order. */
+export const toSermons = (tracks: SeraphTrack[]): Sermon[] => {
+  const seen = new Set<string>();
+  return tracks.flatMap((track) => {
+    const preacher = preacherOf(track.artist);
+    if (!preacher || !track.slug || seen.has(track.slug)) return [];
+    seen.add(track.slug);
+    return [{ ...track, preacher }];
+  });
+};
+
+/** Every search word must appear in the title or the preacher's name. */
+export const filterSermons = (sermons: Sermon[], search: string, preacher: PreacherId | "all") => {
+  const words = plain(search).split(" ").filter(Boolean);
+  return sermons.filter((s) => {
+    if (preacher !== "all" && s.preacher !== preacher) return false;
+    const text = plain(`${s.title} ${s.artist ?? ""}`);
+    return words.every((word) => text.includes(word));
+  });
+};
+
+export const sermonPageUrl = (slug: string) => `${SERAPHMEDIA_URL}/audio/${encodeURIComponent(slug)}`;
+
+export const sermonEmbedUrl = (slug: string, dark: boolean) =>
+  `${SERAPHMEDIA_URL}/embed/audio/${encodeURIComponent(slug)}${dark ? "" : "?theme=light"}`;
+
+const fetchPage = async (page: number, signal?: AbortSignal) => {
+  const params = new URLSearchParams({ type: "message", q: "obadare", limit: String(PAGE_SIZE), page: String(page) });
+  const res = await fetch(`${SERAPHMEDIA_URL}/api/v1/tracks?${params}`, { signal });
+  if (!res.ok) throw new Error(`Seraphmedia answered ${res.status}`);
+  return (await res.json()) as { data: SeraphTrack[]; total: number };
+};
+
+export const fetchSermons = async (signal?: AbortSignal): Promise<Sermon[]> => {
+  const first = await fetchPage(1, signal);
+  const pages = Math.min(Math.ceil(first.total / PAGE_SIZE), MAX_PAGES);
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, pages - 1) }, (_, i) => fetchPage(i + 2, signal)),
+  );
+  return toSermons([first, ...rest].flatMap((p) => p.data));
+};
+
+/** The school's own live channel. */
+export const LIVE_CHANNEL = "p-30c873a5e5";
+export const LIVE_PAGE_URL = `${SERAPHMEDIA_URL}/u/spiritlifesom/live`;
+
+export const liveEmbedUrl = (kind: "live" | "chat", dark: boolean) =>
+  `${SERAPHMEDIA_URL}/embed/${kind}/${LIVE_CHANNEL}${dark ? "" : "?theme=light"}`;
+
+export interface LiveReplay {
+  id: string;
+  title: string;
+  started_at: string | null;
+  duration: string | null;
+  audio_url: string | null;
+}
+
+/** Newest first. Seraphmedia deletes each replay 14 days after the broadcast. */
+export const fetchReplays = async (signal?: AbortSignal): Promise<LiveReplay[]> => {
+  const res = await fetch(`${SERAPHMEDIA_URL}/api/v1/live/${LIVE_CHANNEL}/replays`, { signal });
+  if (!res.ok) throw new Error(`Seraphmedia answered ${res.status}`);
+  return ((await res.json()) as { data: LiveReplay[] }).data.filter((r) => r.audio_url);
+};

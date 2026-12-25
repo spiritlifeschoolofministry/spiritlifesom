@@ -37,6 +37,8 @@ import {
   StudentAttendance,
   StudentProfile,
   StudentMaterials,
+  StudentMessages,
+  StudentLive,
   StudentFees,
   Coursemates,
   StudentAssignments,
@@ -162,6 +164,8 @@ const App = () => {
             <Route path="/student/grades" element={<StudentGrades />} />
             <Route path="/student/study" element={<StudentStudy />} />
             <Route path="/student/materials" element={<StudentMaterials />} />
+            <Route path="/student/messages" element={<StudentMessages />} />
+            <Route path="/student/live" element={<StudentLive />} />
             <Route path="/student/discussions" element={<StudentDiscussions />} />
             <Route path="/student/feedback" element={<StudentFeedback />} />
             <Route path="/student/service" element={<StudentServiceLog />} />

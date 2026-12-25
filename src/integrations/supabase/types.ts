@@ -2058,6 +2058,63 @@ export type Database = {
           },
         ]
       }
+      live_broadcasts: {
+        Row: {
+          broadcast_id: string
+          copy_attempts: number
+          copy_error: string | null
+          copy_locked_until: string | null
+          copy_state: Json | null
+          created_at: string
+          duration: string | null
+          ended_at: string | null
+          live_notified_at: string | null
+          replay_notified_at: string | null
+          size_bytes: number | null
+          source_audio_url: string | null
+          started_at: string | null
+          storage_path: string | null
+          title: string | null
+          whatsapp_sent_at: string | null
+        }
+        Insert: {
+          broadcast_id: string
+          copy_attempts?: number
+          copy_error?: string | null
+          copy_locked_until?: string | null
+          copy_state?: Json | null
+          created_at?: string
+          duration?: string | null
+          ended_at?: string | null
+          live_notified_at?: string | null
+          replay_notified_at?: string | null
+          size_bytes?: number | null
+          source_audio_url?: string | null
+          started_at?: string | null
+          storage_path?: string | null
+          title?: string | null
+          whatsapp_sent_at?: string | null
+        }
+        Update: {
+          broadcast_id?: string
+          copy_attempts?: number
+          copy_error?: string | null
+          copy_locked_until?: string | null
+          copy_state?: Json | null
+          created_at?: string
+          duration?: string | null
+          ended_at?: string | null
+          live_notified_at?: string | null
+          replay_notified_at?: string | null
+          size_bytes?: number | null
+          source_audio_url?: string | null
+          started_at?: string | null
+          storage_path?: string | null
+          title?: string | null
+          whatsapp_sent_at?: string | null
+        }
+        Relationships: []
+      }
       faculty_members: {
         Row: {
           bio: string
@@ -4014,6 +4071,7 @@ export type Database = {
           alert_exam_published: boolean
           alert_exam_starting_soon: boolean
           alert_grading_backlog: boolean
+          alert_live_started: boolean
           alert_material_uploaded: boolean
           alert_ops_check: boolean
           alert_payment_receipt: boolean
@@ -4058,6 +4116,7 @@ export type Database = {
           alert_exam_published?: boolean
           alert_exam_starting_soon?: boolean
           alert_grading_backlog?: boolean
+          alert_live_started?: boolean
           alert_material_uploaded?: boolean
           alert_ops_check?: boolean
           alert_payment_receipt?: boolean
@@ -4102,6 +4161,7 @@ export type Database = {
           alert_exam_published?: boolean
           alert_exam_starting_soon?: boolean
           alert_grading_backlog?: boolean
+          alert_live_started?: boolean
           alert_material_uploaded?: boolean
           alert_ops_check?: boolean
           alert_payment_receipt?: boolean

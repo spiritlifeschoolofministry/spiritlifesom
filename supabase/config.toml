@@ -219,3 +219,17 @@ enabled = true
 # limiting and only ever returns a session for the right password or code.
 verify_jwt = false
 entrypoint = "./functions/mailbox-login/index.ts"
+
+[functions.seraphmedia-webhook]
+enabled = true
+# Called by Seraphmedia, which cannot sign a JWT. It signs the body with
+# SERAPHMEDIA_WEBHOOK_SECRET instead, checked before anything is read from it.
+verify_jwt = false
+entrypoint = "./functions/seraphmedia-webhook/index.ts"
+
+[functions.live-replays-sync]
+enabled = true
+# Called by pg_cron and seraphmedia-webhook. It takes no instruction from its
+# caller: it copies the school's own replays and nothing else.
+verify_jwt = false
+entrypoint = "./functions/live-replays-sync/index.ts"

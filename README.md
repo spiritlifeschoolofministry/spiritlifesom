@@ -178,7 +178,7 @@ Built to the boards on the "SLSOM Redesign" canvas; the home page follows Option
 
 ## Portal navigation
 
-- **Student portal** (`src/components/StudentLayout.tsx`): sections are Dashboard, Learn (courses, materials, tasks, study, project, discussions, course feedback), Exams, My Record (attendance, assessments, transcript, certificate, service log, fees), Community and Account. On phones the bottom bar has one tab per section (Dashboard, Learn, Exams, Record, More), and the pages of the current section sit in a tab strip above the content. URLs are unchanged. The sidebar (and the phone menu drawer) runs the full height of the screen with one button pinned at the bottom: "Switch to admin" for staff, "Sign out" for students.
+- **Student portal** (`src/components/StudentLayout.tsx`): sections are Dashboard, Learn (courses, materials, messages, tasks, study, project, discussions, course feedback), Exams, My Record (attendance, assessments, transcript, certificate, service log, fees), Community and Account. On phones the bottom bar has one tab per section (Dashboard, Learn, Exams, Record, More), and the pages of the current section sit in a tab strip above the content. URLs are unchanged. The sidebar (and the phone menu drawer) runs the full height of the screen with one button pinned at the bottom: "Switch to admin" for staff, "Sign out" for students.
 - **Make-up window for one student** (`src/pages/admin/exams/ExamMonitor.tsx`, "Did not sit this paper"): click a name to set that student's own opening and closing time for the paper (stored in `exam_window_overrides`). Nobody else's window changes. Both times are saved because exam-start counts the late-entry cutoff from the student's opening time; an override with only a closing time would still refuse them with "Entry closed" on a paper that has a cutoff. The student Exams page and the dashboard's Up next read the student's own windows too (`applyWindowOverrides` in `src/lib/exam-windows.ts`), so a make-up paper shows as open with a Start button rather than as a past paper.
 - **Student exams** (`src/pages/student/exams/ExamsList.tsx`): papers that share a window (same start and end) are grouped under one heading with "x of n done", live windows first. While a window is open the heading compares the time left with the time the unsubmitted papers need. Grouping logic: `src/lib/exam-windows.ts` (tested in `src/test/exam-windows.test.ts`).
 - **Admin portal** (`src/components/AdminLayout.tsx`): sections are People (students, admissions, alumni), Teaching (courses, attendance, tasks, practice questions, materials, calendar, projects, discussions, course feedback, service log), Exams, Money, Reach (announcements, email history), Insights and System.
@@ -212,6 +212,30 @@ The "How you can study" card on `/` shows what the programme costs. Physical is 
 2. **Live fees**, when that note is empty. The `public_fee_summary()` database function returns the fee structures of the active cohort (the one Register uses): fee name, amount and learning modes, and nothing about any student. The page totals the Online fees (counting `All`) and shows that total with the cohort, for example "₦30,000 school fees, 2026/2027". Studying in person is free, and Physical-only rows are course handouts, not school fees. `summarisePublicFees` also returns a one-line text ("₦30,000 online · free for physical students", or "Free for physical students" with no Online fees) and `onlineTotal`. Hybrid is assigned by admins, so it isn't quoted.
 
 `fee_structures` itself stays closed to visitors. The function is the only public way in. It ships in `supabase/migrations/20261113100000_public_fee_summary.sql`, which also adds the empty site-content row. If neither source has anything, Online shows "school fees" without a price. The logic is in `src/lib/public-fees.ts` (tested in `src/test/public-fees.test.ts`) and `src/hooks/use-public-fees.ts`.
+
+## Messages (sermons from Seraphmedia)
+
+Students listen to sermons by Prophet Cherub Obadare and Pastor Folakemi Obadare at **Learn › Messages** (`/student/messages`), with search and a preacher filter. Applicants awaiting admission can open it too.
+
+- **Source.** The free [Seraphmedia API](https://www.seraphmedia.com.ng/developers), v1, called from the browser. No key, dependency, database table or environment variable.
+- **Loading.** The API has no artist filter, so `src/lib/seraphmedia.ts` loads every message matching "obadare" (about nine requests) and filters by preacher. React Query keeps the list for an hour. Uncached requests are limited to about 60 a minute per visitor.
+- **Playing.** Audio plays in Seraphmedia's embedded player, one at a time. Keep the Seraphmedia credit links; the API asks for them.
+- **Adding a preacher.** Add them to `PREACHERS`. If their name doesn't contain "Obadare", the `q` search in `fetchPage` must change too.
+- **If Seraphmedia is down**, the page shows a "Try again" card and the rest of the portal is unaffected.
+- **Code.** `src/pages/student/Messages.tsx`; tested in `src/test/seraphmedia.test.tsx`.
+
+## Live (the school's Seraphmedia channel)
+
+**Community › Live** (`/student/live`) shows the school's [Seraphmedia channel](https://www.seraphmedia.com.ng/u/spiritlifesom/live): the live player (it updates its own on-air badge), replays and the chat. The chat is read-only here; people write on Seraphmedia, where the host moderates.
+
+- **Channel.** `LIVE_CHANNEL` in `src/lib/seraphmedia.ts` holds the slug, `p-30c873a5e5`. No key, dependency, database table or environment variable.
+- **Alerts.** Going on air rings the bell (and push) of every admitted student in an active cohort and posts to the WhatsApp group (switch: Admin › WhatsApp settings › We're live). A ready replay rings the bell only. A second broadcast within an hour of the last alert is treated as a reconnection and not announced.
+- **Test broadcasts.** A broadcast titled "Test", "Testing" or "Test 2" is never announced or copied. Change the title before a real service.
+- **Replays are kept.** Seraphmedia deletes a replay after 14 days, so each is copied to R2 at `live-replays/<broadcast id>.mp3` (about 29 MB an hour) and played from there. Copies are public files, like course materials, and nothing deletes them automatically.
+- **How it works.** `seraphmedia-webhook` checks Seraphmedia's signature, saves the broadcast in `live_broadcasts` and sends the alerts. `live-replays-sync` runs every 30 minutes (cron job of the same name) and after each replay: it finds replays whose webhook was missed, and copies in 10 MB parts, resuming where the last run stopped. After 20 failures it gives up; the reason is in `live_broadcasts.copy_error`.
+- **Setup, in this order.** Apply migration `20261225090000_live_broadcasts.sql`. Deploy `seraphmedia-webhook`, `live-replays-sync`, `whatsapp-group-post` and `migrate-storage`. In Seraphmedia, Live studio › Your website › Webhooks, add `https://siirpzuflcimkhnzvass.supabase.co/functions/v1/seraphmedia-webhook`. Save the signing secret it gives as the edge function secret `SERAPHMEDIA_WEBHOOK_SECRET`, then press "Send test" there. It uses the existing `R2_*` secrets.
+- **Changing channel** means changing the slug in both `src/lib/seraphmedia.ts` and `supabase/functions/_shared/seraphmedia.ts`.
+- **Code.** `src/pages/student/Live.tsx`, `src/lib/live-replays.ts`, `supabase/functions/_shared/seraphmedia.ts` and `replay-copy.ts`; tested in `src/test/seraphmedia.test.tsx`, `seraphmedia-webhook.test.ts` and `replay-copy.test.ts`.
 
 ## Push notifications, course feedback, discussions, service log, alumni and projects
 

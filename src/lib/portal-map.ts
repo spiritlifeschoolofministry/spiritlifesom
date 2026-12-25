@@ -57,6 +57,13 @@ export const STUDENT_PAGES: PortalPage[] = [
     aliases: ['notes', 'handouts', 'download', 'pdf', 'slides', 'resources', 'files', 'books'],
   },
   {
+    path: '/student/messages',
+    label: 'Messages',
+    group: 'Learn',
+    what: 'listen to sermons by Prophet Cherub Obadare and Pastor Folakemi Obadare',
+    aliases: ['sermon', 'sermons', 'preaching', 'teachings', 'listen', 'audio', 'seraphmedia'],
+  },
+  {
     path: '/student/assignments',
     label: 'Tasks',
     group: 'Learn',
@@ -146,6 +153,13 @@ export const STUDENT_PAGES: PortalPage[] = [
     group: 'Community',
     what: 'read notices from the school',
     aliases: ['notice', 'notices', 'news', 'updates'],
+  },
+  {
+    path: '/student/live',
+    label: 'Live',
+    group: 'Community',
+    what: 'listen to the school live, follow the live chat and play recent replays',
+    aliases: ['live stream', 'broadcast', 'on air', 'radio', 'replay', 'replays'],
   },
   {
     path: '/student/calendar',

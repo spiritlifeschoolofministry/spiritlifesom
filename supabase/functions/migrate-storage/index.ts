@@ -79,6 +79,7 @@ const URL_REF_COLUMNS = [
 const KEY_REF_COLUMNS = [
   { table: "project_submissions", column: "file_path" },
   { table: "project_archive_entries", column: "file_path" },
+  { table: "live_broadcasts", column: "storage_path" },
 ];
 
 /** Free-text/JSON settings rows that can embed an R2 link (logos, banners). */

@@ -139,6 +139,8 @@ export const StudentProject = lazyPage(() => import("@/pages/student/Project"));
 export const AdminProjects = lazyPage(() => import("@/pages/admin/Projects"));
 export const AdminProjectArchive = lazyPage(() => import("@/pages/admin/ProjectArchive"));
 export const AdminProjectDetail = lazyPage(() => import("@/pages/admin/ProjectDetail"));
+export const StudentMessages = lazyPage(() => import("@/pages/student/Messages"));
+export const StudentLive = lazyPage(() => import("@/pages/student/Live"));
 export const StudentStudy = lazyPage(() => import("@/pages/student/Study"));
 export const ComingSoon = lazyPage(() => import("@/pages/ComingSoon"));
 export const AdminComingSoon = lazyPage(() => import("@/pages/AdminComingSoon"));
@@ -157,6 +159,8 @@ const PAGE_BY_PATH: Record<string, LazyPage> = {
   "/student/attendance": StudentAttendance,
   "/student/profile": StudentProfile,
   "/student/materials": StudentMaterials,
+  "/student/messages": StudentMessages,
+  "/student/live": StudentLive,
   "/student/fees": StudentFees,
   "/student/coursemates": Coursemates,
   "/student/assignments": StudentAssignments,

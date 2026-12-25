@@ -46,6 +46,8 @@ import {
   MessagesSquare,
   MessageSquareHeart,
   HandHeart,
+  Headphones,
+  Radio,
   ScrollText,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -83,6 +85,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "My Courses", icon: BookOpen, path: "/student/courses", restrictedWhenPending: false },
       { label: "Course Materials", icon: FileText, path: "/student/materials", restrictedWhenPending: true },
+      { label: "Messages", icon: Headphones, path: "/student/messages", restrictedWhenPending: false },
       { label: "Tasks", icon: ClipboardList, path: "/student/assignments", restrictedWhenPending: true },
       { label: "Study", icon: Sparkles, path: "/student/study", restrictedWhenPending: true },
       { label: "Project", icon: ScrollText, path: "/student/project", restrictedWhenPending: true },
@@ -120,6 +123,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Announcements", icon: Bell, path: "/student/announcements", restrictedWhenPending: false },
       { label: "Calendar", icon: CalendarDays, path: "/student/calendar", restrictedWhenPending: false },
+      { label: "Live", icon: Radio, path: "/student/live", restrictedWhenPending: false },
       { label: "Course Mates", icon: Users, path: "/student/coursemates", restrictedWhenPending: true },
       { label: "Graduates", icon: GraduationCap, path: "/student/graduates", restrictedWhenPending: false },
     ],
