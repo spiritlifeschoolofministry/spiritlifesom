@@ -178,7 +178,7 @@ Built to the boards on the "SLSOM Redesign" canvas; the home page follows Option
 
 ## Portal navigation
 
-- **Student portal** (`src/components/StudentLayout.tsx`): sections are Dashboard, Learn (courses, materials, messages, tasks, study, project, discussions, course feedback), Exams, My Record (attendance, assessments, transcript, certificate, service log, fees), Community and Account. On phones the bottom bar has one tab per section (Dashboard, Learn, Exams, Record, More), and the pages of the current section sit in a tab strip above the content. URLs are unchanged. The sidebar (and the phone menu drawer) runs the full height of the screen with one button pinned at the bottom: "Switch to admin" for staff, "Sign out" for students.
+- **Student portal** (`src/components/StudentLayout.tsx`): sections are Dashboard, Learn (courses, materials, tasks, study, project, discussions, course feedback), Exams, Live, My Record (attendance, assessments, transcript, certificate, service log, fees), Community and Account. On phones the bottom bar has one tab per section (Dashboard, Learn, Exams, Live, Record, More), and the pages of the current section sit in a tab strip above the content. URLs are unchanged. The sidebar (and the phone menu drawer) runs the full height of the screen with one button pinned at the bottom: "Switch to admin" for staff, "Sign out" for students.
 - **Make-up window for one student** (`src/pages/admin/exams/ExamMonitor.tsx`, "Did not sit this paper"): click a name to set that student's own opening and closing time for the paper (stored in `exam_window_overrides`). Nobody else's window changes. Both times are saved because exam-start counts the late-entry cutoff from the student's opening time; an override with only a closing time would still refuse them with "Entry closed" on a paper that has a cutoff. The student Exams page and the dashboard's Up next read the student's own windows too (`applyWindowOverrides` in `src/lib/exam-windows.ts`), so a make-up paper shows as open with a Start button rather than as a past paper.
 - **Student exams** (`src/pages/student/exams/ExamsList.tsx`): papers that share a window (same start and end) are grouped under one heading with "x of n done", live windows first. While a window is open the heading compares the time left with the time the unsubmitted papers need. Grouping logic: `src/lib/exam-windows.ts` (tested in `src/test/exam-windows.test.ts`).
 - **Admin portal** (`src/components/AdminLayout.tsx`): sections are People (students, admissions, alumni), Teaching (courses, attendance, tasks, practice questions, materials, calendar, projects, discussions, course feedback, service log), Exams, Money, Reach (announcements, email history), Insights and System.
@@ -215,7 +215,7 @@ The "How you can study" card on `/` shows what the programme costs. Physical is 
 
 ## Messages (sermons from Seraphmedia)
 
-Students listen to sermons by Prophet Cherub Obadare and Pastor Folakemi Obadare at **Learn › Messages** (`/student/messages`), with search and a preacher filter. Applicants awaiting admission can open it too.
+Students listen to sermons by Prophet Cherub Obadare and Pastor Folakemi Obadare at **Community › Messages** (`/student/messages`), with search and a preacher filter. They are extras for personal growth and edification, not class recordings, and the page says so. Applicants awaiting admission can open it too.
 
 - **Source.** The free [Seraphmedia API](https://www.seraphmedia.com.ng/developers), v1, called from the browser. No key, dependency, database table or environment variable.
 - **Loading.** The API has no artist filter, so `src/lib/seraphmedia.ts` loads every message matching "obadare" (about nine requests) and filters by preacher. React Query keeps the list for an hour. Uncached requests are limited to about 60 a minute per visitor.
@@ -226,7 +226,7 @@ Students listen to sermons by Prophet Cherub Obadare and Pastor Folakemi Obadare
 
 ## Live (the school's Seraphmedia channel)
 
-**Community › Live** (`/student/live`) shows the school's [Seraphmedia channel](https://www.seraphmedia.com.ng/u/spiritlifesom/live): the live player (it updates its own on-air badge), replays and the chat. The chat is read-only here; people write on Seraphmedia, where the host moderates.
+**Live** (`/student/live`, its own sidebar section and phone tab) shows the school's [Seraphmedia channel](https://www.seraphmedia.com.ng/u/spiritlifesom/live): the live player (it updates its own on-air badge), replays and the chat. The chat is read-only here; people write on Seraphmedia, where the host moderates.
 
 - **Channel.** `LIVE_CHANNEL` in `src/lib/seraphmedia.ts` holds the slug, `p-30c873a5e5`. No key, dependency, database table or environment variable.
 - **Alerts.** Going on air rings the bell (and push) of every admitted student in an active cohort and posts to the WhatsApp group (switch: Admin › WhatsApp settings › We're live). A ready replay rings the bell only. A second broadcast within an hour of the last alert is treated as a reconnection and not announced.

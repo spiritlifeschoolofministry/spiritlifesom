@@ -85,7 +85,6 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "My Courses", icon: BookOpen, path: "/student/courses", restrictedWhenPending: false },
       { label: "Course Materials", icon: FileText, path: "/student/materials", restrictedWhenPending: true },
-      { label: "Messages", icon: Headphones, path: "/student/messages", restrictedWhenPending: false },
       { label: "Tasks", icon: ClipboardList, path: "/student/assignments", restrictedWhenPending: true },
       { label: "Study", icon: Sparkles, path: "/student/study", restrictedWhenPending: true },
       { label: "Project", icon: ScrollText, path: "/student/project", restrictedWhenPending: true },
@@ -100,6 +99,14 @@ const NAV_GROUPS: NavGroup[] = [
     title: "Exams",
     items: [
       { label: "Exams", icon: FileCheck, path: "/student/exams", restrictedWhenPending: true },
+    ],
+  },
+  {
+    // Its own section too: when the school is on air, one tap has to reach it.
+    id: "live",
+    title: "Live",
+    items: [
+      { label: "Live", icon: Radio, path: "/student/live", restrictedWhenPending: false },
     ],
   },
   {
@@ -123,7 +130,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Announcements", icon: Bell, path: "/student/announcements", restrictedWhenPending: false },
       { label: "Calendar", icon: CalendarDays, path: "/student/calendar", restrictedWhenPending: false },
-      { label: "Live", icon: Radio, path: "/student/live", restrictedWhenPending: false },
+      { label: "Messages", icon: Headphones, path: "/student/messages", restrictedWhenPending: false },
       { label: "Course Mates", icon: Users, path: "/student/coursemates", restrictedWhenPending: true },
       { label: "Graduates", icon: GraduationCap, path: "/student/graduates", restrictedWhenPending: false },
     ],
@@ -158,6 +165,7 @@ const MOBILE_TABS: { label: string; icon: LucideIcon; path: string; group: strin
   { label: "Dashboard", icon: LayoutDashboard, path: "/student/dashboard", group: "overview" },
   { label: "Learn", icon: BookOpen, path: "/student/courses", group: "learning" },
   { label: "Exams", icon: FileCheck, path: "/student/exams", group: "exams" },
+  { label: "Live", icon: Radio, path: "/student/live", group: "live" },
   { label: "Record", icon: GraduationCap, path: "/student/attendance", group: "record" },
 ];
 
@@ -336,7 +344,7 @@ const StudentLayout = () => {
           key={tab.path}
           aria-disabled="true"
           title="Available after admission approval"
-          className="flex min-h-[52px] min-w-16 cursor-not-allowed flex-col items-center justify-center gap-[3px] text-[11px] font-medium text-muted-foreground/50"
+          className="flex min-h-[52px] min-w-0 flex-1 cursor-not-allowed flex-col items-center justify-center gap-[3px] text-[11px] font-medium text-muted-foreground/50"
         >
           <span className="flex h-7 w-11 items-center justify-center">
             <Lock className="w-5 h-5" aria-hidden="true" />
@@ -352,7 +360,7 @@ const StudentLayout = () => {
         to={tab.path}
         {...prefetch(tab.path)}
         aria-current={active ? "page" : undefined}
-        className={`flex min-h-[52px] min-w-16 flex-col items-center justify-center gap-[3px] rounded-xl text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+        className={`flex min-h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-xl text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
           active ? "font-bold text-secondary-foreground" : "font-medium text-muted-foreground"
         }`}
       >

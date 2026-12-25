@@ -78,6 +78,13 @@ describe("student shell", () => {
     expect(current.map((el) => el.textContent)).toContain("Exams");
   });
 
+  it("gives Live its own tab on the phone bar, open to applicants too", () => {
+    authState.current = auth({ student: { admission_status: "PENDING" } as never });
+    renderAt("/student/dashboard");
+    const bar = screen.getByRole("navigation", { name: "Primary" });
+    expect(within(bar).getByRole("link", { name: "Live" })).toHaveAttribute("href", "/student/live");
+  });
+
   it("collapses a section and remembers it", () => {
     renderAt("/student/dashboard");
 

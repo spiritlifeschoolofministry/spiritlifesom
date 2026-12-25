@@ -172,7 +172,7 @@ const MoreSheet = ({ open, onOpenChange, active, ...rest }: Props) => (
       <button
         type="button"
         aria-current={active ? "page" : undefined}
-        className={`flex min-h-[52px] min-w-16 flex-col items-center justify-center gap-[3px] rounded-xl text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+        className={`flex min-h-[52px] min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-xl text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
           active || open ? "font-bold text-secondary-foreground" : "font-medium text-muted-foreground"
         }`}
       >

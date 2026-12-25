@@ -74,6 +74,13 @@ describe("Messages page", () => {
     expect(screen.getByTitle("Player: Raising Children")).toBeInTheDocument();
   });
 
+  it("says the messages are not class recordings", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => answer(TRACKS)));
+    renderPage();
+    expect(screen.getByText(/not class recordings/)).toBeInTheDocument();
+    await screen.findByText("More Than Conquerors");
+  });
+
   it("offers a retry when Seraphmedia is down", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 503 })));
     renderPage();

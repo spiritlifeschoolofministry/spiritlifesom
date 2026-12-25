@@ -52,7 +52,8 @@ const StudentMessages = () => {
         title="Messages"
         description={
           <>
-            Sermons and teachings, from{" "}
+            Messages by Prophet Cherub Obadare and Pastor Folakemi Obadare, for your personal growth and
+            edification. These are not class recordings. From{" "}
             <a href={SERAPHMEDIA_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline-offset-2 hover:underline">
               Seraphmedia
             </a>
