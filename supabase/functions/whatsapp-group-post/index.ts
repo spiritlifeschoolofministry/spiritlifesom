@@ -474,7 +474,9 @@ Deno.serve(async (req) => {
       // ever grows a per-student variant, it fails closed rather than leaking.
       idempotency_key: idempotencyKey,
     }),
-    signal: AbortSignal.timeout(15_000),
+    // The gateway is on a small free server and has taken 20 seconds to post a
+    // message that did arrive. Giving up sooner records that as a failure.
+    signal: AbortSignal.timeout(45_000),
   });
 
   if (!response.ok) {

@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import ProgressSummary from "@/components/student/ProgressSummary";
 import UpNext from "@/components/student/UpNext";
+import PushPrompt from "@/components/student/PushPrompt";
 import TodayTimetable from "@/components/redesign/student/TodayTimetable";
 import ApplicationTracker from "@/components/redesign/student/ApplicationTracker";
 import { useTodayPlan } from "@/components/redesign/student/useTodayPlan";
@@ -651,6 +652,8 @@ const StudentDashboard = () => {
             cohortName={cohortOptions.find((c) => c.id === cohortId)?.name ?? null}
           />
         )}
+
+        <PushPrompt />
 
         {/* Two columns on a computer. When there is nothing to do (the first
             column renders empty and hides itself), the record takes the full

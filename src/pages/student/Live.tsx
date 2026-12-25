@@ -4,6 +4,7 @@ import { ExternalLink } from "lucide-react";
 import { Panel, ScreenHeader, SectionTitle } from "@/components/redesign/student-pages/ui";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import PushPrompt from "@/components/student/PushPrompt";
 import { fetchAllReplays } from "@/lib/live-replays";
 import { LIVE_PAGE_URL, liveEmbedUrl } from "@/lib/seraphmedia";
 
@@ -35,6 +36,8 @@ const StudentLive = () => {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <ScreenHeader title="Live" description="Listen when the school is on air, and catch up on recent broadcasts." />
+
+      <PushPrompt />
 
       <section aria-label="Live player">
         <iframe
