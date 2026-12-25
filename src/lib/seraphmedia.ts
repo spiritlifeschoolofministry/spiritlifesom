@@ -91,6 +91,30 @@ export const LIVE_PAGE_URL = `${SERAPHMEDIA_URL}/u/spiritlifesom/live`;
 export const liveEmbedUrl = (dark: boolean) =>
   `${SERAPHMEDIA_URL}/embed/live/${LIVE_CHANNEL}${dark ? "" : "?theme=light"}`;
 
+export interface LiveStatus {
+  on_air: boolean;
+  /** When this broadcast began, in ms; null when off air. */
+  since: number | null;
+}
+
+/** How often the on-air status is refreshed. */
+export const LIVE_STATUS_MS = 20_000;
+
+/**
+ * Whether the school is on air. Seraphmedia lets this answer be reused for
+ * minutes, so `t` changes every 20 seconds, the same for every viewer: fresh
+ * enough, while they all still share one cached copy.
+ */
+export const fetchLiveStatus = async (signal?: AbortSignal): Promise<LiveStatus> => {
+  const t = Math.floor(Date.now() / LIVE_STATUS_MS);
+  const res = await fetch(`${SERAPHMEDIA_URL}/api/v1/live/${LIVE_CHANNEL}?t=${t}`, { signal });
+  if (!res.ok) throw new Error(`Seraphmedia answered ${res.status}`);
+  const { data } = (await res.json()) as { data: { on_air: boolean; live_since: string | null } };
+  // "+0000" is not a form every browser reads; "+00:00" is.
+  const since = Date.parse((data.live_since ?? "").replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
+  return { on_air: data.on_air, since: data.on_air && !Number.isNaN(since) ? since : null };
+};
+
 export interface LiveReplay {
   id: string;
   title: string;

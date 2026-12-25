@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Pin, Send } from "lucide-react";
-import { Pill, SectionTitle } from "@/components/redesign/student-pages/ui";
+import { Panel, Pill, SectionTitle } from "@/components/redesign/student-pages/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { edgeErrorMessage } from "@/lib/edge-error";
-import { LIVE_PAGE_URL, fetchChat, type ChatMessage } from "@/lib/seraphmedia";
+import { LIVE_PAGE_URL, LIVE_STATUS_MS, fetchChat, fetchLiveStatus, type ChatMessage } from "@/lib/seraphmedia";
 
 const MAX_TEXT = 500;
 const POLL_MS = 6000;
@@ -17,6 +17,7 @@ const time = (at: string) => new Date(at).toLocaleTimeString("en-GB", { hour: "2
 /**
  * The school's live chat: one conversation shared with Seraphmedia. Messages
  * are read from its public API and sent through the live-chat-send function.
+ * Open only while on air, and shows only the current broadcast's messages.
  */
 const LiveChat = () => {
   const [text, setText] = useState("");
@@ -29,18 +30,34 @@ const LiveChat = () => {
   const list = useRef<HTMLUListElement>(null);
   const atBottom = useRef(true);
 
+  const { data: status, isError: statusFailed } = useQuery({
+    queryKey: ["seraphmedia", "live"],
+    queryFn: ({ signal }) => fetchLiveStatus(signal),
+    refetchInterval: LIVE_STATUS_MS,
+    retry: 1,
+  });
+  // If the status can't be read, leave the chat open: sending is refused off air anyway.
+  const open = status ? status.on_air : statusFailed;
+  const since = status?.since ?? 0;
+
   const { data, isPending, isError } = useQuery({
     queryKey: ["seraphmedia", "chat"],
     queryFn: ({ signal }) => fetchChat(signal),
     // React Query stops this while the tab is in the background.
     refetchInterval: POLL_MS,
+    enabled: open,
     retry: 1,
   });
 
-  const feed = data?.messages ?? [];
+  const feed = (data?.messages ?? []).filter((m) => Date.parse(m.at) >= since);
   const known = new Set(feed.map((m) => m.id));
   const messages = [...feed, ...mine.filter((m) => !known.has(m.id))];
   const lastId = messages.at(-1)?.id;
+
+  // The next broadcast starts with an empty chat.
+  useEffect(() => {
+    if (!open) setMine([]);
+  }, [open]);
 
   useEffect(() => {
     // Follow new messages, unless the reader has scrolled up.
@@ -77,6 +94,17 @@ const LiveChat = () => {
       setSending(false);
     }
   };
+
+  if (!open) {
+    return (
+      <section aria-labelledby="live-chat" className="space-y-2.5">
+        <SectionTitle id="live-chat">Live chat</SectionTitle>
+        <Panel as="div" className="text-sm text-muted-foreground">
+          {status ? "The chat opens when we go live." : "Loading the chat…"}
+        </Panel>
+      </section>
+    );
+  }
 
   return (
     <section aria-labelledby="live-chat" className="space-y-2.5">

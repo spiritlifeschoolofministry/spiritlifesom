@@ -37,12 +37,16 @@ describe("what leaves the portal", () => {
 });
 
 describe("LiveChat", () => {
-  const feed = (data: unknown[] = []) =>
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ pinned: "Welcome", data }))));
+  const feed = (data: unknown[] = [], on_air = true) =>
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
+      url.includes("/chat")
+        ? { pinned: "Welcome", data }
+        : { data: { on_air, live_since: on_air ? "2026-12-25T14:59:00+0000" : null } },
+    ))));
   const show = () =>
     render(<QueryClientProvider client={new QueryClient()}><LiveChat /></QueryClientProvider>);
-  const write = (text: string) => {
-    fireEvent.change(screen.getByLabelText("Write a message"), { target: { value: text } });
+  const write = async (text: string) => {
+    fireEvent.change(await screen.findByLabelText("Write a message"), { target: { value: text } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
   };
 
@@ -60,11 +64,34 @@ describe("LiveChat", () => {
     expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("First");
   });
 
+  it("leaves out messages from an earlier broadcast", async () => {
+    feed([
+      { id: 2, author: "Ada L.", is_host: false, at: "2026-12-25T15:00:00Z", body: "Now" },
+      { id: 1, author: "Ada L.", is_host: false, at: "2026-12-25T14:00:00Z", body: "Before" },
+    ]);
+    show();
+    expect(await screen.findByText("Now")).toBeInTheDocument();
+    expect(screen.queryByText("Before")).toBeNull();
+  });
+
+  it("closes when the broadcast ends", async () => {
+    const message = [{ id: 1, author: "Ada L.", is_host: false, at: "2026-12-25T15:00:00Z", body: "Hi" }];
+    feed(message);
+    const client = new QueryClient();
+    render(<QueryClientProvider client={client}><LiveChat /></QueryClientProvider>);
+    expect(await screen.findByText("Hi")).toBeInTheDocument();
+    feed(message, false);
+    await client.refetchQueries({ queryKey: ["seraphmedia", "live"] });
+    expect(await screen.findByText("The chat opens when we go live.")).toBeInTheDocument();
+    expect(screen.queryByText("Hi")).toBeNull();
+    expect(screen.queryByLabelText("Write a message")).toBeNull();
+  });
+
   it("sends, clears the box and shows the message at once", async () => {
     feed();
     invoke.mockResolvedValue({ data: { id: "9", author: "Ada L." }, error: null });
     show();
-    write("Amen!");
+    await write("Amen!");
     expect(await screen.findByText("Amen!")).toBeInTheDocument();
     expect(screen.getByLabelText("Write a message")).toHaveValue("");
   });
@@ -73,7 +100,7 @@ describe("LiveChat", () => {
     feed();
     invoke.mockResolvedValue({ data: null, error: Object.assign(new Error("Failed to send a request to the Edge Function"), { context: new TypeError("offline") }) });
     show();
-    write("Amen!");
+    await write("Amen!");
     expect(await screen.findByRole("alert")).toHaveTextContent(/Check your connection/);
   });
 
@@ -82,7 +109,7 @@ describe("LiveChat", () => {
     invoke.mockResolvedValueOnce({ data: { error: "The chat opens when we go live." }, error: null })
       .mockResolvedValueOnce({ data: { id: "9", author: "Ada L." }, error: null });
     show();
-    write("Amen!");
+    await write("Amen!");
     expect(await screen.findByRole("alert")).toHaveTextContent("The chat opens when we go live.");
     expect(screen.getByLabelText("Write a message")).toHaveValue("Amen!");
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
