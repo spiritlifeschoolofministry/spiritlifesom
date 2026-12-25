@@ -69,6 +69,14 @@ describe("LiveChat", () => {
     expect(screen.getByLabelText("Write a message")).toHaveValue("");
   });
 
+  it("blames the connection in plain words when nothing answers", async () => {
+    feed();
+    invoke.mockResolvedValue({ data: null, error: Object.assign(new Error("Failed to send a request to the Edge Function"), { context: new TypeError("offline") }) });
+    show();
+    write("Amen!");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Check your connection/);
+  });
+
   it("keeps the text on failure and retries under the same id", async () => {
     feed();
     invoke.mockResolvedValueOnce({ data: { error: "The chat opens when we go live." }, error: null })

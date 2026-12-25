@@ -10,6 +10,7 @@ import { LIVE_PAGE_URL, fetchChat, type ChatMessage } from "@/lib/seraphmedia";
 
 const MAX_TEXT = 500;
 const POLL_MS = 6000;
+const OFFLINE = "Your message didn't send. Check your connection and try again.";
 
 const time = (at: string) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
@@ -58,7 +59,9 @@ const LiveChat = () => {
         body: { client_id: attempt.current.id, text: body },
       });
       if (failed || sent?.error) {
-        setError(await edgeErrorMessage(failed, sent, "Your message didn't send. Try again."));
+        // No reply at all means the connection, not something the server said.
+        const answered = !failed || (failed as { context?: unknown }).context instanceof Response;
+        setError(answered ? await edgeErrorMessage(failed, sent, "Your message didn't send. Try again.") : OFFLINE);
         return;
       }
       if (sent?.id) {
@@ -69,7 +72,7 @@ const LiveChat = () => {
       atBottom.current = true;
       setText("");
     } catch {
-      setError("Your message didn't send. Check your connection and try again.");
+      setError(OFFLINE);
     } finally {
       setSending(false);
     }
@@ -93,7 +96,7 @@ const LiveChat = () => {
             const el = e.currentTarget;
             atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
           }}
-          className="h-80 space-y-3 overflow-y-auto px-3.5 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="max-h-80 min-h-32 space-y-3 overflow-y-auto px-3.5 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           {messages.length === 0 && (
             <li className="text-sm text-muted-foreground">
@@ -129,7 +132,7 @@ const LiveChat = () => {
             <Send className="h-[18px] w-[18px]" aria-hidden="true" />
           </Button>
         </form>
-        {error && <p role="alert" className="px-3.5 pb-2.5 text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="px-3.5 pb-2.5 text-sm text-destructive dark:text-red-300">{error}</p>}
       </div>
       <p id="live-chat-note" className="text-xs text-muted-foreground">
         This chat is public and shared with{" "}

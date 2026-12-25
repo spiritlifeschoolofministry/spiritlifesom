@@ -88,8 +88,19 @@ export const fetchSermons = async (signal?: AbortSignal): Promise<Sermon[]> => {
 export const LIVE_CHANNEL = "p-30c873a5e5";
 export const LIVE_PAGE_URL = `${SERAPHMEDIA_URL}/u/spiritlifesom/live`;
 
-export const liveEmbedUrl = (dark: boolean) =>
-  `${SERAPHMEDIA_URL}/embed/live/${LIVE_CHANNEL}${dark ? "" : "?theme=light"}`;
+export const LIVE_STREAM_URL = `https://live.seraphmedia.com.ng/${LIVE_CHANNEL}`;
+
+export interface LiveStatus {
+  on_air: boolean;
+  title: string | null;
+}
+
+/** Whether the school is on air. Cached by Seraphmedia, so up to 2 minutes behind. */
+export const fetchLiveStatus = async (signal?: AbortSignal): Promise<LiveStatus> => {
+  const res = await fetch(`${SERAPHMEDIA_URL}/api/v1/live/${LIVE_CHANNEL}`, { signal });
+  if (!res.ok) throw new Error(`Seraphmedia answered ${res.status}`);
+  return ((await res.json()) as { data: LiveStatus }).data;
+};
 
 export interface LiveReplay {
   id: string;
