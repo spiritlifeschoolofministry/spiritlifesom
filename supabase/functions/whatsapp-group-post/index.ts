@@ -244,7 +244,8 @@ Deno.serve(async (req) => {
 
     const lines = ["*We're live now*"];
     if (live.title) lines.push("", String(live.title).trim());
-    lines.push("", appUrl ? `${appUrl}/student/live` : "https://www.seraphmedia.com.ng/u/spiritlifesom/live");
+    if (appUrl) lines.push("", "Student portal:", `${appUrl}/student/live`);
+    lines.push("", "Seraphmedia:", "https://www.seraphmedia.com.ng/u/spiritlifesom/live");
     text = lines.join("\n");
     idempotencyKey = `live_started-${live.broadcast_id}`;
     markSent = async () => {
